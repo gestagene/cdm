@@ -12,17 +12,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "../../constants/theme";
-
-export type Category =
-  | "All"
-  | "Uniforms"
-  | "Books"
-  | "Supplies"
-  | "Merch"
-  | "Electronics"
-  | "Arts"
-  | "Essentials"
-  | "Others";
+import { Category, Condition } from "../../types/listing";
 
 const CATEGORIES: Exclude<Category, "All">[] = [
   "Uniforms",
@@ -34,7 +24,7 @@ const CATEGORIES: Exclude<Category, "All">[] = [
   "Essentials",
   "Others",
 ];
-const CONDITIONS = ["New", "Like New", "Good", "Fair"];
+const CONDITIONS: Condition[] = ["New", "Like New", "Good", "Fair"];
 const MAX_TITLE = 80;
 const MAX_PHOTOS = 5;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png"];
