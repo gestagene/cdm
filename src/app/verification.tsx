@@ -70,6 +70,8 @@ export default function Verification() {
 function VerificationScreen() {
   const detector = useFaceDetection();
   const detectorRef = useRef(detector);
+  const [studentNumber, setStudentNumber] =
+  useState<string | null>(null);
   detectorRef.current = detector;
 
   const validationLock = useRef(false);
@@ -432,11 +434,12 @@ function VerificationScreen() {
             };
           } else {
             outcome = {
+              ...idResult,
               valid: true,
               message:
-                step === "id"
-                  ? "CDM ID text and portrait detected."
-                  : "Face detected successfully.",
+              step === "id"
+              ? "CDM ID text, student number and portrait detected."
+              : "Face detected successfully.",
             };
           }
         }
@@ -498,7 +501,16 @@ function VerificationScreen() {
       height: preview.height,
     };
 
-    if (step === "id") {
+if (step === "id") {
+  if (!validation?.studentNumber) {
+    Alert.alert(
+      "Missing Student Number",
+      "Please retake your student ID."
+    );
+    return;
+  }
+
+      setStudentNumber(validation.studentNumber);
       setIdFile(file);
 
       if (__DEV__) {
@@ -621,6 +633,7 @@ function VerificationScreen() {
 
     setIdFile(null);
     setSelfieFile(null);
+    setStudentNumber(null);
     setPreview(null);
     setValidation(null);
     setValidatedUri(null);

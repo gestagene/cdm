@@ -3,6 +3,7 @@ import TextRecognition from "@react-native-ml-kit/text-recognition";
 export interface IDValidationResult {
   valid: boolean;
   message: string;
+  studentNumber?: string;
 }
 
 export async function validateStudentID(
@@ -13,9 +14,11 @@ export async function validateStudentID(
 
     const text = (result.text || "")
       .toUpperCase()
-      .replace(/[^A-Z0-9\s]/g, " ")
+      .replace(/[‐‑‒–—−]/g, "-")
       .replace(/\s+/g, " ")
       .trim();
+
+    /* ---------- READABLE TEXT CHECK ---------- */
 
     if (!text) {
       return {
@@ -25,7 +28,9 @@ export async function validateStudentID(
       };
     }
 
-    if (!/\bCOLEGIO DE MONTALBAN\b/.test(text)) {
+    /* ---------- SCHOOL NAME CHECK ---------- */
+
+    if (!/\bCOLEGIO\s+DE\s+MONTALBAN\b/.test(text)) {
       return {
         valid: false,
         message:
@@ -33,24 +38,42 @@ export async function validateStudentID(
       };
     }
 
+    /* ---------- STUDENT NUMBER EXTRACTION ---------- */
+
     const match = text.match(
-      /\bSTUDENT NUMBER\s+([0-9]+(?:\s+[0-9]+)*)\b/
+      /\bSTUDENT\s+NUMBER\s*:?\s*(\d{2})\s*-\s*(\d{5})(?!\d)/
     );
 
-    if (
-      !match ||
-      match[1].replace(/\s/g, "").length < 4
-    ) {
+    if (!match) {
       return {
         valid: false,
         message:
-          "Student number is unreadable. Move closer and make sure your ID is clear.",
+          "Invalid or unreadable student number. Expected format: XX-XXXXX. Please retake your student ID.",
       };
     }
 
+    const studentNumber = `${match[1]}-${match[2]}`;
+
+    /* ---------- STUDENT NUMBER FORMAT CHECK ---------- */
+
+    const validFormat = /^\d{2}-\d{5}$/.test(
+      studentNumber
+    );
+
+    if (!validFormat) {
+      return {
+        valid: false,
+        message: "Invalid student number format.",
+      };
+    }
+
+    /* ---------- SUCCESS ---------- */
+
     return {
       valid: true,
-      message: "CDM ID text detected.",
+      message:
+        "CDM ID text and student number detected.",
+      studentNumber,
     };
   } catch {
     return {
