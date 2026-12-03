@@ -2,6 +2,7 @@ import LiveSelfieCamera from "../components/LiveSelfieCamera";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   Image,
   Linking,
@@ -113,6 +114,23 @@ function VerificationScreen() {
   const [isCapturing, setIsCapturing] =
     useState(false);
 
+  const [autoScanEnabled, setAutoScanEnabled] = useState(true);
+  const [scanMessage, setScanMessage] = useState(
+    "Position your student ID inside the frame."
+  );
+  const [appActive, setAppActive] = useState(AppState.currentState === "active");
+  const prevalidatedPhoto = useRef<{
+    uri: string;
+    result: IDValidationResult;
+  } | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setAppActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
   const [cameraError, setCameraError] =
     useState<string | null>(null);
 
@@ -222,99 +240,103 @@ function VerificationScreen() {
 
   /* ---------- CAMERA CAPTURE ---------- */
 
-  const capturePhoto = async () => {
-    if (
-      !cameraRef.current ||
-      !cameraReady ||
-      captureLock.current ||
-      !sessionDirectory.current ||
-      step === "complete"
-    ) {
-      return;
-    }
-
-    const currentStep = step;
+  const capturePhoto = async (automatic = false) => {
+    const camera = cameraRef.current;
     const directory = sessionDirectory.current;
+    if (!camera || !cameraReady || captureLock.current ||
+        !directory || step !== "id" || preview ||
+        AppState.currentState !== "active") return;
+
+    const sessionActive = () =>
+      isMounted.current &&
+      sessionDirectory.current === directory &&
+      cameraRef.current === camera &&
+      AppState.currentState === "active";
 
     let originalUri: string | null = null;
     let storedUri: string | null = null;
-
     captureLock.current = true;
     setIsCapturing(true);
 
-    console.log("CAPTURE REQUEST:", currentStep);
-
     try {
-      const photo =
-        await cameraRef.current.takePictureAsync({
-          quality: 0.8,
-          base64: false,
-          exif: false,
-        });
-
-      if (!photo?.uri) {
-        throw new Error("No image file returned.");
-      }
-
+      if (automatic) setScanMessage("Hold still. Scanning student ID...");
+      const photo = await camera.takePictureAsync({
+        quality: 0.95,
+        base64: false,
+        exif: false,
+      });
+      if (!photo?.uri) throw new Error("No image returned.");
       originalUri = photo.uri;
+      if (!sessionActive()) return;
 
-      // The screen may have been closed while
-      // the native camera was capturing.
-      if (
-        !isMounted.current ||
-        sessionDirectory.current !== directory
-      ) {
-        deleteVerificationPhoto(originalUri);
-        return;
+      let automaticResult: IDValidationResult | null = null;
+      if (automatic) {
+        const idResult = await validateStudentID(originalUri);
+        if (!sessionActive()) return;
+        if (!idResult.valid || !idResult.studentNumber) {
+          setScanMessage(idResult.message);
+          console.log("AUTO ID SCAN: RETRY");
+          return;
+        }
+        const result = await detectorRef.current.detectFaces(originalUri);
+        if (!sessionActive()) return;
+        if (!result || result.faces.length !== 1) {
+          setScanMessage(!result
+            ? "Portrait scanner unavailable. Try again."
+            : result.faces.length === 0
+              ? "Portrait not detected. Move closer and avoid glare."
+              : "Keep only your student ID visible.");
+          return;
+        }
+        automaticResult = {
+          ...idResult,
+          valid: true,
+          message: "CDM ID text, student number and portrait detected.",
+        };
       }
 
-      // Move the camera-generated image into
-      // our dedicated verification directory.
-      storedUri = storeVerificationPhoto(
-        originalUri,
-        directory,
-        currentStep
-      );
-
-      console.log("CAPTURE SUCCESS:", currentStep);
-
+      storedUri = storeVerificationPhoto(originalUri, directory, "id");
+      originalUri = null; // The source was moved, not copied.
+      if (!sessionActive()) return;
+      prevalidatedPhoto.current = automaticResult
+        ? { uri: storedUri, result: automaticResult }
+        : null;
       setCameraReady(false);
-
       setValidation(null);
       setValidatedUri(null);
       setIsValidating(true);
       validationLock.current = true;
-
-      setPreview({
-        ...photo,
-        uri: storedUri,
-      });
+      setPreview({ ...photo, uri: storedUri });
+      storedUri = null; // The review screen owns this file now.
+      console.log(automatic ? "AUTOMATIC ID CAPTURE SUCCESS" : "MANUAL ID CAPTURE SUCCESS");
     } catch (error) {
-      console.error(
-        "CAPTURE ERROR:",
-        currentStep,
-        error
-      );
-
-      // Clean up incomplete captures.
-      deleteVerificationPhoto(originalUri);
-      deleteVerificationPhoto(storedUri);
-
-      if (isMounted.current) {
-        Alert.alert(
-          "Capture Failed",
-          "Unable to capture or save the photo. Please try again."
-        );
+      console.error("ID CAPTURE ERROR:", error);
+      if (sessionActive()) {
+        if (automatic) setScanMessage("Unable to scan. Hold your ID steady.");
+        else Alert.alert("Capture Failed", "Unable to capture your student ID.");
       }
     } finally {
+      deleteVerificationPhoto(originalUri);
+      deleteVerificationPhoto(storedUri);
       captureLock.current = false;
-
-      if (isMounted.current) {
-        setIsCapturing(false);
-      }
+      if (isMounted.current) setIsCapturing(false);
     }
   };
 
+  const capturePhotoRef = useRef(capturePhoto);
+  capturePhotoRef.current = capturePhoto;
+
+  useEffect(() => {
+    if (step !== "id" || !autoScanEnabled || !cameraReady ||
+        !storageReady || !permission?.granted || preview ||
+        cameraError || isCapturing || !appActive) return;
+    const timer = setTimeout(() => {
+      void capturePhotoRef.current(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [step, autoScanEnabled, cameraReady, storageReady,
+      permission?.granted, preview, cameraError, isCapturing,
+      cameraSession, appActive]);
 
   const handleLiveSelfieCapture = (photo: {
   uri: string;
@@ -382,6 +404,16 @@ function VerificationScreen() {
 
   useEffect(() => {
     if (!preview || step === "complete") {
+      return;
+    }
+
+    const cached = prevalidatedPhoto.current;
+    if (cached?.uri === preview.uri) {
+      setValidation(cached.result);
+      setValidatedUri(preview.uri);
+      setIsValidating(false);
+      validationLock.current = false;
+      console.log("AUTO ID VALIDATION: CONFIRMED");
       return;
     }
 
@@ -585,6 +617,8 @@ if (step === "id") {
       return;
     }
     console.log("RETAKE PHOTO:", step);
+    prevalidatedPhoto.current = null;
+    setScanMessage("Position your student ID inside the frame.");
 
     // Delete the rejected photo before retaking.
     const deleted = deleteVerificationPhoto(
@@ -634,6 +668,8 @@ if (step === "id") {
     setIdFile(null);
     setSelfieFile(null);
     setStudentNumber(null);
+    prevalidatedPhoto.current = null;
+    setScanMessage("Position your student ID inside the frame.");
     setPreview(null);
     setValidation(null);
     setValidatedUri(null);
@@ -1235,6 +1271,7 @@ if (String(step) === "selfie") {
             style={StyleSheet.absoluteFill}
             facing={step === "id" ? "back" : "front"}
             mode="picture"
+            animateShutter={false}
             mirror={step === "selfie"}
             onCameraReady={() => {
               console.log("CAMERA READY:", step);
@@ -1296,7 +1333,7 @@ if (String(step) === "selfie") {
 
             <Text style={styles.overlayText}>
               {step === "id"
-                ? "Keep all four corners visible"
+                ? (autoScanEnabled ? scanMessage : "Keep all four corners visible")
                 : "Look directly at the camera"}
             </Text>
           </View>
@@ -1367,7 +1404,7 @@ if (String(step) === "selfie") {
             (!cameraReady || isCapturing) &&
               styles.disabled,
           ]}
-          onPress={capturePhoto}
+          onPress={() => capturePhoto(false)}
           disabled={!cameraReady || isCapturing}
           accessibilityRole="button"
           accessibilityLabel={
@@ -1387,12 +1424,22 @@ if (String(step) === "selfie") {
         </TouchableOpacity>
 
         <Text style={styles.captureLabel}>
-          {isCapturing
-            ? "Capturing..."
-            : step === "id"
-              ? "Capture Student ID"
-              : "Capture Selfie"}
+          {isCapturing ? "Scanning..." : "Capture Student ID Manually"}
         </Text>
+        <TouchableOpacity
+          disabled={isCapturing}
+          onPress={() => {
+            setAutoScanEnabled((current) => !current);
+            setScanMessage("Position your student ID inside the frame.");
+          }}
+          style={{ marginTop: 12, padding: 8, opacity: isCapturing ? 0.5 : 1 }}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle automatic ID scanning"
+        >
+          <Text style={{ color: colors.primary, fontWeight: "600" }}>
+            {autoScanEnabled ? "Auto Scan: ON" : "Auto Scan: OFF"}
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );

@@ -10,9 +10,13 @@ export async function validateStudentID(
   imageUri: string
 ): Promise<IDValidationResult> {
   try {
-    const result = await TextRecognition.recognize(imageUri);
+    const result =
+      await TextRecognition.recognize(imageUri);
+
+    /* ---------- NORMALIZE OCR TEXT ---------- */
 
     const text = (result.text || "")
+      .normalize("NFKC")
       .toUpperCase()
       .replace(/[‐‑‒–—−]/g, "-")
       .replace(/\s+/g, " ")
@@ -24,46 +28,53 @@ export async function validateStudentID(
       return {
         valid: false,
         message:
-          "No readable text detected. Find a well-lit area and retake your student ID.",
+          "No readable text detected. Find a well-lit area.",
       };
     }
 
     /* ---------- SCHOOL NAME CHECK ---------- */
 
-    if (!/\bCOLEGIO\s+DE\s+MONTALBAN\b/.test(text)) {
+    const compactText = text.replace(
+      /[^A-Z0-9]/g,
+      ""
+    );
+
+    const schoolDetected = compactText.includes(
+      "COLEGIODEMONTALBAN"
+    );
+
+    if (!schoolDetected) {
       return {
         valid: false,
         message:
-          "Colegio de Montalban was not detected. Please capture a valid CDM student ID.",
+          "School name not detected. Keep the entire CDM ID visible and avoid glare.",
       };
     }
 
     /* ---------- STUDENT NUMBER EXTRACTION ---------- */
 
     const match = text.match(
-      /\bSTUDENT\s+NUMBER\s*:?\s*(\d{2})\s*-\s*(\d{5})(?!\d)/
+      /\bSTUDENT\s*NUMBER\s*[:.]?\s*(\d{2})\s*-\s*(\d{5})(?!\d)/
     );
 
     if (!match) {
       return {
         valid: false,
         message:
-          "Invalid or unreadable student number. Expected format: XX-XXXXX. Please retake your student ID.",
+          "Student number unreadable. Move closer and hold your ID steady.",
       };
     }
 
-    const studentNumber = `${match[1]}-${match[2]}`;
+    const studentNumber =
+      `${match[1]}-${match[2]}`;
 
-    /* ---------- STUDENT NUMBER FORMAT CHECK ---------- */
+    /* ---------- FORMAT VALIDATION ---------- */
 
-    const validFormat = /^\d{2}-\d{5}$/.test(
-      studentNumber
-    );
-
-    if (!validFormat) {
+    if (!/^\d{2}-\d{5}$/.test(studentNumber)) {
       return {
         valid: false,
-        message: "Invalid student number format.",
+        message:
+          "Invalid student number format.",
       };
     }
 
@@ -79,7 +90,7 @@ export async function validateStudentID(
     return {
       valid: false,
       message:
-        "Unable to scan your student ID. Please try again.",
+        "Unable to scan your ID. Hold it steady and try again.",
     };
   }
 }
