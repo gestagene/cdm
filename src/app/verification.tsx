@@ -1,4 +1,4 @@
-
+import LiveSelfieCamera from "../components/LiveSelfieCamera";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -29,6 +29,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../constants/theme";
 
 import {
+  validateStudentID,
+  type IDValidationResult,
+} from "../utils/idValidation";
+
+import {
+  FaceDetectionProvider,
+  useFaceDetection,
+} from "@infinitered/react-native-mlkit-face-detection";
+
+import {
   createVerificationSession,
   storeVerificationPhoto,
   deleteVerificationPhoto,
@@ -50,6 +60,28 @@ type CapturedFile = {
 /* ---------- VERIFICATION SCREEN ---------- */
 
 export default function Verification() {
+  return (
+    <FaceDetectionProvider>
+      <VerificationScreen />
+    </FaceDetectionProvider>
+  );
+}
+
+function VerificationScreen() {
+  const detector = useFaceDetection();
+  const detectorRef = useRef(detector);
+  detectorRef.current = detector;
+
+  const validationLock = useRef(false);
+
+  const [isValidating, setIsValidating] =
+    useState(false);
+
+  const [validation, setValidation] =
+    useState<IDValidationResult | null>(null);
+
+  const [validatedUri, setValidatedUri] =
+    useState<string | null>(null);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -246,6 +278,11 @@ export default function Verification() {
 
       setCameraReady(false);
 
+      setValidation(null);
+      setValidatedUri(null);
+      setIsValidating(true);
+      validationLock.current = true;
+
       setPreview({
         ...photo,
         uri: storedUri,
@@ -276,10 +313,175 @@ export default function Verification() {
     }
   };
 
+
+  const handleLiveSelfieCapture = (photo: {
+  uri: string;
+  width: number;
+  height: number;
+}) => {
+  if (
+    !isMounted.current ||
+    !sessionDirectory.current ||
+    step !== "selfie"
+  ) {
+    deleteVerificationPhoto(photo.uri);
+    return;
+  }
+
+  let storedUri: string | null = null;
+
+  try {
+    storedUri = storeVerificationPhoto(
+      photo.uri,
+      sessionDirectory.current,
+      "selfie"
+    );
+
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(true);
+
+    validationLock.current = true;
+
+    setPreview({
+      ...photo,
+      uri: storedUri,
+      format: "jpg",
+    });
+
+    console.log("LIVE SELFIE CAPTURE SUCCESS");
+  } catch (error) {
+    deleteVerificationPhoto(photo.uri);
+    deleteVerificationPhoto(storedUri);
+
+    validationLock.current = false;
+
+    setIsValidating(false);
+
+    setCameraSession(
+      (current) => current + 1
+    );
+
+    console.error(
+      "LIVE SELFIE CAPTURE FAILED:",
+      error
+    );
+
+    Alert.alert(
+      "Capture Failed",
+      "Unable to capture your selfie. Please try again."
+    );
+  }
+};
+
+
+
+  /* ---------- PHOTO VALIDATION ---------- */
+
+  useEffect(() => {
+    if (!preview || step === "complete") {
+      return;
+    }
+
+    let cancelled = false;
+    const uri = preview.uri;
+
+    validationLock.current = true;
+    setIsValidating(true);
+    setValidation(null);
+    setValidatedUri(null);
+
+    async function scanPhoto() {
+      let outcome: IDValidationResult;
+
+      try {
+        const idResult =
+          step === "id"
+            ? await validateStudentID(uri)
+            : { valid: true, message: "" };
+
+        if (cancelled) {
+          return;
+        }
+
+        if (!idResult.valid) {
+          outcome = idResult;
+        } else {
+          const result =
+            await detectorRef.current.detectFaces(uri);
+
+          if (!result) {
+            outcome = {
+              valid: false,
+              message:
+                "Face scanner unavailable. Please retake your photo.",
+            };
+          } else if (result.faces.length === 0) {
+            outcome = {
+              valid: false,
+              message:
+                step === "id"
+                  ? "No student portrait detected. Move closer and retake your ID."
+                  : "No face detected. Find a well-lit area, position your face inside the oval, and try again.",
+            };
+          } else if (result.faces.length !== 1) {
+            outcome = {
+              valid: false,
+              message:
+                "Multiple faces detected. Make sure only one face is visible.",
+            };
+          } else {
+            outcome = {
+              valid: true,
+              message:
+                step === "id"
+                  ? "CDM ID text and portrait detected."
+                  : "Face detected successfully.",
+            };
+          }
+        }
+      } catch {
+        outcome = {
+          valid: false,
+          message:
+            "Unable to validate this photo. Please retake and try again.",
+        };
+      }
+
+      if (!cancelled && isMounted.current) {
+        setValidation(outcome);
+        setValidatedUri(uri);
+        setIsValidating(false);
+        validationLock.current = false;
+
+        console.log(
+          "PHOTO VALIDATION:",
+          step,
+          outcome.valid ? "PASSED" : "FAILED",
+          outcome.message
+        );
+      }
+    }
+
+    void scanPhoto();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, step]);
+
   /* ---------- ACCEPT CAPTURED PHOTO ---------- */
 
   const confirmPhoto = () => {
-    if (!preview || step === "complete") {
+    if (
+      !preview ||
+      step === "complete" ||
+      validationLock.current ||
+      isValidating ||
+      !validation?.valid ||
+      validatedUri !== preview.uri
+    ) {
+      console.log("PHOTO CONFIRMATION BLOCKED");
       return;
     }
 
@@ -307,6 +509,10 @@ export default function Verification() {
       }
 
       setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
       setCameraReady(false);
       setCameraError(null);
       setStep("selfie");
@@ -352,6 +558,10 @@ export default function Verification() {
     console.log("BOTH IMAGE FILES READY");
 
     setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
     setCameraReady(false);
     setStep("complete");
   };
@@ -359,6 +569,9 @@ export default function Verification() {
   /* ---------- RETAKE PHOTO ---------- */
 
   const retakePhoto = () => {
+    if (validationLock.current) {
+      return;
+    }
     console.log("RETAKE PHOTO:", step);
 
     // Delete the rejected photo before retaking.
@@ -376,6 +589,10 @@ export default function Verification() {
     }
 
     setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
     setCameraReady(false);
     setCameraError(null);
 
@@ -405,6 +622,10 @@ export default function Verification() {
     setIdFile(null);
     setSelfieFile(null);
     setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
     setCameraReady(false);
     setCameraError(null);
     setStep("id");
@@ -435,7 +656,7 @@ export default function Verification() {
   /* ---------- EXIT VERIFICATION ---------- */
 
   const exitVerification = () => {
-    if (isCapturing) {
+    if (isCapturing || validationLock.current) {
       return;
     }
 
@@ -461,7 +682,7 @@ export default function Verification() {
   };
 
   const handleBack = () => {
-    if (isCapturing) {
+    if (isCapturing || validationLock.current) {
       return;
     }
 
@@ -509,7 +730,7 @@ export default function Verification() {
       <TouchableOpacity
         style={styles.backButton}
         onPress={handleBack}
-        disabled={isCapturing}
+        disabled={isCapturing || isValidating}
         accessibilityRole="button"
         accessibilityLabel="Go back"
       >
@@ -655,8 +876,9 @@ export default function Verification() {
           </Text>
 
           <Text style={styles.description}>
-            Your student ID and selfie have been
-            captured successfully.
+            Your student ID and selfie have passed
+            the initial photo checks. Your identity
+            has not yet been verified.
           </Text>
 
           <View style={styles.successDetails}>
@@ -801,15 +1023,111 @@ export default function Verification() {
           </Text>
 
           <View style={styles.imageContainer}>
-            <Image
-              source={{ uri: preview.uri }}
-              style={styles.previewImage}
-              resizeMode="contain"
-            />
+          <Image
+          key={preview.uri}
+            source={{ uri: preview.uri }}
+            style={[
+            styles.previewImage,
+            step === "selfie" && {
+            transform: [{ scaleX: -1 }],
+             },
+            ]}
+            resizeMode="contain"
+          />
+          </View>
+
+          <View
+            accessibilityLiveRegion="polite"
+            style={{
+              marginBottom: 8,
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: isValidating
+                ? colors.border
+                : validation?.valid
+                  ? "#A5D6A7"
+                  : "#FCA5A5",
+              backgroundColor: isValidating
+                ? colors.surface
+                : validation?.valid
+                  ? "#E8F5E9"
+                  : "#FEE2E2",
+            }}
+          >
+            {isValidating ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                }}
+              >
+                <ActivityIndicator
+                  color={colors.primary}
+                />
+
+                <Text style={{ color: colors.text }}>
+                  {step === "id"
+                    ? "Checking student ID..."
+                    : "Detecting face..."}
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <Ionicons
+                  name={
+                    validation?.valid
+                      ? "checkmark-circle"
+                      : "alert-circle"
+                  }
+                  size={24}
+                  color={
+                    validation?.valid
+                      ? colors.primary
+                      : "#B91C1C"
+                  }
+                />
+
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    lineHeight: 18,
+                    color: validation?.valid
+                      ? colors.primary
+                      : "#B91C1C",
+                  }}
+                >
+                  {validation?.message ||
+                    "Waiting for validation..."}
+                </Text>
+              </View>
+            )}
           </View>
 
           <TouchableOpacity
-            style={styles.primaryButton}
+            style={[
+              styles.primaryButton,
+              (
+                !validation?.valid ||
+                isValidating ||
+                validatedUri !== preview.uri
+              ) && styles.disabled,
+            ]}
+            disabled={
+              !validation?.valid ||
+              isValidating ||
+              validatedUri !== preview.uri
+            }
             onPress={confirmPhoto}
           >
             <Text style={styles.primaryButtonText}>
@@ -820,7 +1138,11 @@ export default function Verification() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.secondaryButton}
+            style={[
+              styles.secondaryButton,
+              isValidating && styles.disabled,
+            ]}
+            disabled={isValidating}
             onPress={retakePhoto}
           >
             <Ionicons
@@ -837,6 +1159,39 @@ export default function Verification() {
       </View>
     );
   }
+
+  /* ---------- LIVE SELFIE CAMERA ---------- */
+
+if (String(step) === "selfie") {
+  return (
+    <View style={styles.container}>
+      {renderHeader()}
+      {renderProgress()}
+
+      <View style={styles.cameraInstructions}>
+        <Text style={styles.title}>
+          Take a Selfie
+        </Text>
+
+        <Text style={styles.description}>
+          Position your face inside the oval.
+          Make sure the area is well-lit.
+        </Text>
+      </View>
+
+      <LiveSelfieCamera
+        key={`selfie-${cameraSession}`}
+        onCapture={handleLiveSelfieCapture}
+      />
+
+      <View
+        style={{
+          height: insets.bottom,
+        }}
+      />
+    </View>
+  );
+}
 
   /* ---------- LIVE CAMERA SCREEN ---------- */
 

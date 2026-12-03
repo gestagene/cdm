@@ -1,9 +1,9 @@
-
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 
 let initialized = false;
 let sessionCounter = 0;
+let photoCounter = 0;
 
 /* ---------- VERIFICATION CACHE ---------- */
 
@@ -70,13 +70,6 @@ export function storeVerificationPhoto(
 ) {
   const source = new File(sourceUri);
 
-  const destination = new File(
-    directory,
-    type === "id"
-      ? "student-id.jpg"
-      : "selfie.jpg"
-  );
-
   if (!source.exists) {
     throw new Error("Captured photo does not exist.");
   }
@@ -86,9 +79,20 @@ export function storeVerificationPhoto(
     idempotent: true,
   });
 
-  if (destination.exists) {
-    destination.delete();
-  }
+  // Generate a unique filename for every capture.
+  photoCounter += 1;
+
+  const uniqueId = `${Date.now()}-${photoCounter}`;
+
+  const fileName =
+    type === "id"
+      ? `student-id-${uniqueId}.jpg`
+      : `selfie-${uniqueId}.jpg`;
+
+  const destination = new File(
+    directory,
+    fileName
+  );
 
   // Move instead of copying to avoid duplicate files.
   source.moveSync(destination);
@@ -98,6 +102,7 @@ export function storeVerificationPhoto(
   }
 
   console.log("VERIFICATION PHOTO STORED:", type);
+  console.log("CAPTURE FILENAME:", fileName);
 
   return destination.uri;
 }
