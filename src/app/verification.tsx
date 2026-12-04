@@ -1,5 +1,10 @@
 import LiveSelfieCamera from "../components/LiveSelfieCamera";
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -71,9 +76,12 @@ export default function Verification() {
 function VerificationScreen() {
   const detector = useFaceDetection();
   const detectorRef = useRef(detector);
-  const [studentNumber, setStudentNumber] =
-  useState<string | null>(null);
-  detectorRef.current = detector;
+  const [, setStudentNumber] =
+    useState<string | null>(null);
+
+  useEffect(() => {
+    detectorRef.current = detector;
+  }, [detector]);
 
   const validationLock = useRef(false);
 
@@ -150,8 +158,15 @@ function VerificationScreen() {
 
   useEffect(() => {
     isMounted.current = true;
+    let cancelled = false;
 
-    if (Platform.OS !== "web") {
+    const initializeStorage = async () => {
+      if (Platform.OS === "web") return;
+
+      await Promise.resolve();
+
+      if (cancelled || !isMounted.current) return;
+
       try {
         sessionDirectory.current =
           createVerificationSession();
@@ -159,24 +174,19 @@ function VerificationScreen() {
         setStorageReady(true);
         setStorageError(false);
       } catch (error) {
-        console.error(
-          "VERIFICATION STORAGE ERROR:",
-          error
-        );
-
+        console.error("VERIFICATION STORAGE ERROR:", error);
         setStorageReady(false);
         setStorageError(true);
       }
-    }
+    };
 
-    // Runs when the verification screen unmounts.
+    void initializeStorage();
+
     return () => {
+      cancelled = true;
       isMounted.current = false;
-
       const directory = sessionDirectory.current;
-
       sessionDirectory.current = null;
-
       clearVerificationSession(directory);
     };
   }, []);
@@ -240,7 +250,7 @@ function VerificationScreen() {
 
   /* ---------- CAMERA CAPTURE ---------- */
 
-  const capturePhoto = async (automatic = false) => {
+  const capturePhoto = useCallback(async (automatic = false) => {
     const camera = cameraRef.current;
     const directory = sessionDirectory.current;
     if (!camera || !cameraReady || captureLock.current ||
@@ -321,10 +331,13 @@ function VerificationScreen() {
       captureLock.current = false;
       if (isMounted.current) setIsCapturing(false);
     }
-  };
+  }, [cameraReady, step, preview]);
 
   const capturePhotoRef = useRef(capturePhoto);
-  capturePhotoRef.current = capturePhoto;
+
+  useEffect(() => {
+    capturePhotoRef.current = capturePhoto;
+  }, [capturePhoto]);
 
   useEffect(() => {
     if (step !== "id" || !autoScanEnabled || !cameraReady ||
