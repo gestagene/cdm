@@ -1,12 +1,11 @@
 /* ---------- VERIFICATION STATUS ---------- */
 
 export type VerificationStatus =
-  | "unverified"
   | "pending"
-  | "verified"
+  | "approved"
   | "rejected";
 
-/* ---------- VERIFICATION IMAGE ---------- */
+/* ---------- LOCAL IMAGE ---------- */
 
 export interface VerificationImage {
   uri: string;
@@ -16,30 +15,26 @@ export interface VerificationImage {
   height: number;
 }
 
-/* ---------- CLIENT VALIDATION RESULTS ---------- */
-
-export interface VerificationChecks {
-  schoolNameDetected: boolean;
-  studentNumberValid: boolean;
-  idPortraitDetected: boolean;
-  selfieFaceDetected: boolean;
-  livenessPassed: boolean;
-}
-
-/* ---------- VERIFICATION SUBMISSION ---------- */
+/* ---------- VERIFICATION REQUEST ---------- */
 
 export interface VerificationSubmission {
-  studentNumber: string;
   studentId: VerificationImage;
   selfie: VerificationImage;
-  checks: VerificationChecks;
 }
 
-/* ---------- FUTURE BACKEND RESPONSE ---------- */
+/* ---------- POST RESPONSE ---------- */
 
 export interface VerificationResponse {
-  verificationId: string;
+  id: string;
   status: VerificationStatus;
-  message?: string;
-  rejectionReason?: string;
+  reject_reason: string | null;
+}
+
+/* ---------- GET STATUS RESPONSE ---------- */
+
+export interface VerificationStatusResponse {
+  id_verified: boolean;
+  latest_status: VerificationStatus | null;
+  reject_reason: string | null;
+  attempts_left: number;
 }
