@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -13,10 +13,9 @@ import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { colors } from "../../constants/theme";
+
 import type { Listing, Category } from "@/types/listing";
 import ListedItem from "@/components/Listing";
-
-/* ---------- Constants ---------- */
 
 /* ---------- Mock Data ---------- */
 
@@ -29,6 +28,7 @@ const MOCK_LISTINGS: Listing[] = [
     condition: "Good",
     category: "Uniforms",
     status: "Available",
+    media: [],
   },
   {
     id: "2",
@@ -38,6 +38,7 @@ const MOCK_LISTINGS: Listing[] = [
     condition: "Fair",
     category: "Books",
     status: "Available",
+    media: [],
   },
   {
     id: "3",
@@ -47,6 +48,7 @@ const MOCK_LISTINGS: Listing[] = [
     condition: "Like New",
     category: "Electronics",
     status: "Available",
+    media: [],
   },
   {
     id: "4",
@@ -56,8 +58,11 @@ const MOCK_LISTINGS: Listing[] = [
     condition: "Good",
     category: "Uniforms",
     status: "Available",
+    media: [],
   },
 ];
+
+/* ---------- Categories ---------- */
 
 const CATEGORIES: Category[] = [
   "All",
@@ -70,6 +75,7 @@ const CATEGORIES: Category[] = [
   "Essentials",
   "Others",
 ];
+
 /* ---------- Screen ---------- */
 
 export default function HomeScreen() {
@@ -77,17 +83,26 @@ export default function HomeScreen() {
     search?: string;
   }>();
 
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<"All" | Category>("All");
+  const [search, setSearch] = useState(
+    typeof searchParam === "string" ? searchParam : ""
+  );
+
+  const [category, setCategory] =
+    useState<Category>("All");
+
+  const [previousSearchParam, setPreviousSearchParam] =
+    useState(searchParam);
 
   /* ---------- Receive Search From Item Screen ---------- */
 
-  useEffect(() => {
+  if (searchParam !== previousSearchParam) {
+    setPreviousSearchParam(searchParam);
+
     if (typeof searchParam === "string") {
       setSearch(searchParam);
       setCategory("All");
     }
-  }, [searchParam]);
+  }
 
   /* ---------- Navigation ---------- */
 
@@ -111,7 +126,9 @@ export default function HomeScreen() {
     const query = search.trim().toLowerCase();
 
     return MOCK_LISTINGS.filter((item) => {
-      const matchesCategory = category === "All" || item.category === category;
+      const matchesCategory =
+        category === "All" ||
+        item.category === category;
 
       const matchesSearch =
         item.title.toLowerCase().includes(query) ||
@@ -128,11 +145,22 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      <SafeAreaView edges={["top"]} style={styles.header}>
-        <Text style={styles.headerTitle}>Colegio De Marketplace</Text>
+      {/* Header */}
+
+      <SafeAreaView
+        edges={["top"]}
+        style={styles.header}
+      >
+        <Text style={styles.headerTitle}>
+          Colegio De Marketplace
+        </Text>
 
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={20} color={colors.text} />
+          <Ionicons
+            name="search-outline"
+            size={20}
+            color={colors.text}
+          />
 
           <TextInput
             style={styles.searchInput}
@@ -160,9 +188,17 @@ export default function HomeScreen() {
           return (
             <Pressable
               onPress={() => setCategory(item)}
-              style={[styles.chip, active && styles.chipActive]}
+              style={[
+                styles.chip,
+                active && styles.chipActive,
+              ]}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  active && styles.chipTextActive,
+                ]}
+              >
                 {item}
               </Text>
             </Pressable>
@@ -180,10 +216,15 @@ export default function HomeScreen() {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
-          <ListedItem listing={item} onClick={() => navigateToItem(item)} />
+          <ListedItem
+            listing={item}
+            onClick={() => navigateToItem(item)}
+          />
         )}
         ListEmptyComponent={
-          <Text style={styles.empty}>No listings found.</Text>
+          <Text style={styles.empty}>
+            No listings found.
+          </Text>
         }
       />
     </View>
