@@ -1,0 +1,1787 @@
+import LiveSelfieCamera from "../components/LiveSelfieCamera";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  ActivityIndicator,
+  AppState,
+  Alert,
+  Image,
+  Linking,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+
+import {
+  CameraView,
+  useCameraPermissions,
+} from "expo-camera";
+
+import type {
+  CameraCapturedPicture,
+} from "expo-camera";
+
+import type { Directory } from "expo-file-system";
+
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors } from "../constants/theme";
+
+import {
+  validateStudentID,
+  type IDValidationResult,
+} from "../utils/idValidation";
+
+import {
+  FaceDetectionProvider,
+  useFaceDetection,
+} from "@infinitered/react-native-mlkit-face-detection";
+
+import {
+  createVerificationSession,
+  storeVerificationPhoto,
+  deleteVerificationPhoto,
+  clearVerificationSession,
+} from "../utils/verificationFiles";
+
+/* ---------- TYPES ---------- */
+
+type Step = "id" | "selfie" | "complete";
+
+type CapturedFile = {
+  uri: string;
+  name: string;
+  type: string;
+  width: number;
+  height: number;
+};
+
+/* ---------- VERIFICATION SCREEN ---------- */
+
+export default function Verification() {
+  return (
+    <FaceDetectionProvider>
+      <VerificationScreen />
+    </FaceDetectionProvider>
+  );
+}
+
+function VerificationScreen() {
+  const detector = useFaceDetection();
+  const detectorRef = useRef(detector);
+  const [, setStudentNumber] =
+    useState<string | null>(null);
+
+  useEffect(() => {
+    detectorRef.current = detector;
+  }, [detector]);
+
+  const validationLock = useRef(false);
+
+  const [isValidating, setIsValidating] =
+    useState(false);
+
+  const [validation, setValidation] =
+    useState<IDValidationResult | null>(null);
+
+  const [validatedUri, setValidatedUri] =
+    useState<string | null>(null);
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const cameraRef = useRef<CameraView>(null);
+  const captureLock = useRef(false);
+
+  // Tracks whether the screen is still mounted.
+  const isMounted = useRef(false);
+
+  // Dedicated folder for this verification attempt.
+  const sessionDirectory = useRef<Directory | null>(null);
+
+  const [permission, requestPermission] =
+    useCameraPermissions();
+
+  const [step, setStep] = useState<Step>("id");
+
+  const [storageReady, setStorageReady] =
+    useState(false);
+
+  const [storageError, setStorageError] =
+    useState(false);
+
+  const [cameraReady, setCameraReady] =
+    useState(false);
+
+  const [isCapturing, setIsCapturing] =
+    useState(false);
+
+  const [autoScanEnabled, setAutoScanEnabled] = useState(true);
+  const [scanMessage, setScanMessage] = useState(
+    "Position your student ID inside the frame."
+  );
+  const [appActive, setAppActive] = useState(AppState.currentState === "active");
+  const prevalidatedPhoto = useRef<{
+    uri: string;
+    result: IDValidationResult;
+  } | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setAppActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const [cameraError, setCameraError] =
+    useState<string | null>(null);
+
+  const [cameraSession, setCameraSession] =
+    useState(0);
+
+  const [preview, setPreview] =
+    useState<CameraCapturedPicture | null>(null);
+
+  const [idFile, setIdFile] =
+    useState<CapturedFile | null>(null);
+
+  const [selfieFile, setSelfieFile] =
+    useState<CapturedFile | null>(null);
+
+  /* ---------- SESSION LIFECYCLE ---------- */
+
+  useEffect(() => {
+    isMounted.current = true;
+    let cancelled = false;
+
+    const initializeStorage = async () => {
+      if (Platform.OS === "web") return;
+
+      await Promise.resolve();
+
+      if (cancelled || !isMounted.current) return;
+
+      try {
+        sessionDirectory.current =
+          createVerificationSession();
+
+        setStorageReady(true);
+        setStorageError(false);
+      } catch (error) {
+        console.error("VERIFICATION STORAGE ERROR:", error);
+        setStorageReady(false);
+        setStorageError(true);
+      }
+    };
+
+    void initializeStorage();
+
+    return () => {
+      cancelled = true;
+      isMounted.current = false;
+      const directory = sessionDirectory.current;
+      sessionDirectory.current = null;
+      clearVerificationSession(directory);
+    };
+  }, []);
+
+  /* ---------- RETRY STORAGE ---------- */
+
+  const retryStorage = () => {
+    try {
+      if (
+        sessionDirectory.current &&
+        !clearVerificationSession(
+          sessionDirectory.current
+        )
+      ) {
+        throw new Error(
+          "Unable to clean previous session."
+        );
+      }
+
+      sessionDirectory.current =
+        createVerificationSession();
+
+      setStorageError(false);
+      setStorageReady(true);
+    } catch (error) {
+      console.error("STORAGE RETRY FAILED:", error);
+
+      Alert.alert(
+        "Storage Error",
+        "Unable to prepare temporary storage."
+      );
+    }
+  };
+
+  /* ---------- CAMERA PERMISSION ---------- */
+
+  const handlePermission = async () => {
+    try {
+      if (permission && !permission.canAskAgain) {
+        await Linking.openSettings();
+        return;
+      }
+
+      const result = await requestPermission();
+
+      console.log(
+        "CAMERA PERMISSION:",
+        result.granted
+      );
+
+      if (!result.granted) {
+        Alert.alert(
+          "Permission Required",
+          "Camera access is required to capture your photos."
+        );
+      }
+    } catch (error) {
+      console.error("PERMISSION ERROR:", error);
+    }
+  };
+
+  /* ---------- CAMERA CAPTURE ---------- */
+
+  const capturePhoto = useCallback(async (automatic = false) => {
+    const camera = cameraRef.current;
+    const directory = sessionDirectory.current;
+    if (!camera || !cameraReady || captureLock.current ||
+        !directory || step !== "id" || preview ||
+        AppState.currentState !== "active") return;
+
+    const sessionActive = () =>
+      isMounted.current &&
+      sessionDirectory.current === directory &&
+      cameraRef.current === camera &&
+      AppState.currentState === "active";
+
+    let originalUri: string | null = null;
+    let storedUri: string | null = null;
+    captureLock.current = true;
+    setIsCapturing(true);
+
+    try {
+      if (automatic) setScanMessage("Hold still. Scanning student ID...");
+      const photo = await camera.takePictureAsync({
+        quality: 0.95,
+        base64: false,
+        exif: false,
+      });
+      if (!photo?.uri) throw new Error("No image returned.");
+      originalUri = photo.uri;
+      if (!sessionActive()) return;
+
+      let automaticResult: IDValidationResult | null = null;
+      if (automatic) {
+        const idResult = await validateStudentID(originalUri);
+        if (!sessionActive()) return;
+        if (!idResult.valid || !idResult.studentNumber) {
+          setScanMessage(idResult.message);
+          console.log("AUTO ID SCAN: RETRY");
+          return;
+        }
+        const result = await detectorRef.current.detectFaces(originalUri);
+        if (!sessionActive()) return;
+        if (!result || result.faces.length !== 1) {
+          setScanMessage(!result
+            ? "Portrait scanner unavailable. Try again."
+            : result.faces.length === 0
+              ? "Portrait not detected. Move closer and avoid glare."
+              : "Keep only your student ID visible.");
+          return;
+        }
+        automaticResult = {
+          ...idResult,
+          valid: true,
+          message: "CDM ID text, student number and portrait detected.",
+        };
+      }
+
+      storedUri = storeVerificationPhoto(originalUri, directory, "id");
+      originalUri = null; // The source was moved, not copied.
+      if (!sessionActive()) return;
+      prevalidatedPhoto.current = automaticResult
+        ? { uri: storedUri, result: automaticResult }
+        : null;
+      setCameraReady(false);
+      setValidation(null);
+      setValidatedUri(null);
+      setIsValidating(true);
+      validationLock.current = true;
+      setPreview({ ...photo, uri: storedUri });
+      storedUri = null; // The review screen owns this file now.
+      console.log(automatic ? "AUTOMATIC ID CAPTURE SUCCESS" : "MANUAL ID CAPTURE SUCCESS");
+    } catch (error) {
+      console.error("ID CAPTURE ERROR:", error);
+      if (sessionActive()) {
+        if (automatic) setScanMessage("Unable to scan. Hold your ID steady.");
+        else Alert.alert("Capture Failed", "Unable to capture your student ID.");
+      }
+    } finally {
+      deleteVerificationPhoto(originalUri);
+      deleteVerificationPhoto(storedUri);
+      captureLock.current = false;
+      if (isMounted.current) setIsCapturing(false);
+    }
+  }, [cameraReady, step, preview]);
+
+  const capturePhotoRef = useRef(capturePhoto);
+
+  useEffect(() => {
+    capturePhotoRef.current = capturePhoto;
+  }, [capturePhoto]);
+
+  useEffect(() => {
+    if (step !== "id" || !autoScanEnabled || !cameraReady ||
+        !storageReady || !permission?.granted || preview ||
+        cameraError || isCapturing || !appActive) return;
+    const timer = setTimeout(() => {
+      void capturePhotoRef.current(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [step, autoScanEnabled, cameraReady, storageReady,
+      permission?.granted, preview, cameraError, isCapturing,
+      cameraSession, appActive]);
+
+  const handleLiveSelfieCapture = (photo: {
+  uri: string;
+  width: number;
+  height: number;
+}) => {
+  if (
+    !isMounted.current ||
+    !sessionDirectory.current ||
+    step !== "selfie"
+  ) {
+    deleteVerificationPhoto(photo.uri);
+    return;
+  }
+
+  let storedUri: string | null = null;
+
+  try {
+    storedUri = storeVerificationPhoto(
+      photo.uri,
+      sessionDirectory.current,
+      "selfie"
+    );
+
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(true);
+
+    validationLock.current = true;
+
+    setPreview({
+      ...photo,
+      uri: storedUri,
+      format: "jpg",
+    });
+
+    console.log("LIVE SELFIE CAPTURE SUCCESS");
+  } catch (error) {
+    deleteVerificationPhoto(photo.uri);
+    deleteVerificationPhoto(storedUri);
+
+    validationLock.current = false;
+
+    setIsValidating(false);
+
+    setCameraSession(
+      (current) => current + 1
+    );
+
+    console.error(
+      "LIVE SELFIE CAPTURE FAILED:",
+      error
+    );
+
+    Alert.alert(
+      "Capture Failed",
+      "Unable to capture your selfie. Please try again."
+    );
+  }
+};
+
+
+
+  /* ---------- PHOTO VALIDATION ---------- */
+
+  useEffect(() => {
+    if (!preview || step === "complete") {
+      return;
+    }
+
+    const cached = prevalidatedPhoto.current;
+    if (cached?.uri === preview.uri) {
+      setValidation(cached.result);
+      setValidatedUri(preview.uri);
+      setIsValidating(false);
+      validationLock.current = false;
+      console.log("AUTO ID VALIDATION: CONFIRMED");
+      return;
+    }
+
+    let cancelled = false;
+    const uri = preview.uri;
+
+    validationLock.current = true;
+    setIsValidating(true);
+    setValidation(null);
+    setValidatedUri(null);
+
+    async function scanPhoto() {
+      let outcome: IDValidationResult;
+
+      try {
+        const idResult =
+          step === "id"
+            ? await validateStudentID(uri)
+            : { valid: true, message: "" };
+
+        if (cancelled) {
+          return;
+        }
+
+        if (!idResult.valid) {
+          outcome = idResult;
+        } else {
+          const result =
+            await detectorRef.current.detectFaces(uri);
+
+          if (!result) {
+            outcome = {
+              valid: false,
+              message:
+                "Face scanner unavailable. Please retake your photo.",
+            };
+          } else if (result.faces.length === 0) {
+            outcome = {
+              valid: false,
+              message:
+                step === "id"
+                  ? "No student portrait detected. Move closer and retake your ID."
+                  : "No face detected. Find a well-lit area, position your face inside the oval, and try again.",
+            };
+          } else if (result.faces.length !== 1) {
+            outcome = {
+              valid: false,
+              message:
+                "Multiple faces detected. Make sure only one face is visible.",
+            };
+          } else {
+            outcome = {
+              ...idResult,
+              valid: true,
+              message:
+              step === "id"
+              ? "CDM ID text, student number and portrait detected."
+              : "Face detected successfully.",
+            };
+          }
+        }
+      } catch {
+        outcome = {
+          valid: false,
+          message:
+            "Unable to validate this photo. Please retake and try again.",
+        };
+      }
+
+      if (!cancelled && isMounted.current) {
+        setValidation(outcome);
+        setValidatedUri(uri);
+        setIsValidating(false);
+        validationLock.current = false;
+
+        console.log(
+          "PHOTO VALIDATION:",
+          step,
+          outcome.valid ? "PASSED" : "FAILED",
+          outcome.message
+        );
+      }
+    }
+
+    void scanPhoto();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, step]);
+
+  /* ---------- ACCEPT CAPTURED PHOTO ---------- */
+
+  const confirmPhoto = () => {
+    if (
+      !preview ||
+      step === "complete" ||
+      validationLock.current ||
+      isValidating ||
+      !validation?.valid ||
+      validatedUri !== preview.uri
+    ) {
+      console.log("PHOTO CONFIRMATION BLOCKED");
+      return;
+    }
+
+    const file: CapturedFile = {
+      uri: preview.uri,
+
+      name:
+        step === "id"
+          ? "student-id.jpg"
+          : "selfie.jpg",
+
+      type: "image/jpeg",
+      width: preview.width,
+      height: preview.height,
+    };
+
+if (step === "id") {
+  if (!validation?.studentNumber) {
+    Alert.alert(
+      "Missing Student Number",
+      "Please retake your student ID."
+    );
+    return;
+  }
+
+      setStudentNumber(validation.studentNumber);
+      setIdFile(file);
+
+      if (__DEV__) {
+        console.log(
+          "STUDENT ID FILE:",
+          JSON.stringify(file, null, 2)
+        );
+      }
+
+      setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
+      setCameraReady(false);
+      setCameraError(null);
+      setStep("selfie");
+
+      console.log("ID STEP COMPLETED");
+      console.log("NEXT STEP: SELFIE");
+
+      return;
+    }
+
+    if (!idFile) {
+      Alert.alert(
+        "Missing Student ID",
+        "Please capture your student ID again."
+      );
+
+      restartVerification();
+      return;
+    }
+
+    setSelfieFile(file);
+
+    if (__DEV__) {
+      console.log(
+        "SELFIE FILE:",
+        JSON.stringify(file, null, 2)
+      );
+
+      console.log(
+        "VERIFICATION OUTPUT:",
+        JSON.stringify(
+          {
+            studentId: idFile,
+            selfie: file,
+          },
+          null,
+          2
+        )
+      );
+    }
+
+    console.log("SELFIE STEP COMPLETED");
+    console.log("BOTH IMAGE FILES READY");
+
+    setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
+    setCameraReady(false);
+    setStep("complete");
+  };
+
+  /* ---------- RETAKE PHOTO ---------- */
+
+  const retakePhoto = () => {
+    if (validationLock.current) {
+      return;
+    }
+    console.log("RETAKE PHOTO:", step);
+    prevalidatedPhoto.current = null;
+    setScanMessage("Position your student ID inside the frame.");
+
+    // Delete the rejected photo before retaking.
+    const deleted = deleteVerificationPhoto(
+      preview?.uri
+    );
+
+    if (!deleted) {
+      Alert.alert(
+        "Cleanup Failed",
+        "Unable to remove the previous photo. Please try again."
+      );
+
+      return;
+    }
+
+    setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
+    setCameraReady(false);
+    setCameraError(null);
+
+    setCameraSession(
+      (current) => current + 1
+    );
+  };
+
+  /* ---------- RESTART VERIFICATION ---------- */
+
+  const restartVerification = () => {
+    if (
+      !clearVerificationSession(
+        sessionDirectory.current
+      )
+    ) {
+      Alert.alert(
+        "Cleanup Failed",
+        "Unable to remove previous verification files."
+      );
+
+      return;
+    }
+
+    sessionDirectory.current = null;
+
+    setIdFile(null);
+    setSelfieFile(null);
+    setStudentNumber(null);
+    prevalidatedPhoto.current = null;
+    setScanMessage("Position your student ID inside the frame.");
+    setPreview(null);
+    setValidation(null);
+    setValidatedUri(null);
+    setIsValidating(false);
+    validationLock.current = false;
+    setCameraReady(false);
+    setCameraError(null);
+    setStep("id");
+
+    try {
+      sessionDirectory.current =
+        createVerificationSession();
+
+      setStorageReady(true);
+      setStorageError(false);
+
+      console.log("VERIFICATION RESTARTED");
+    } catch (error) {
+      console.error(
+        "SESSION RESTART FAILED:",
+        error
+      );
+
+      setStorageReady(false);
+      setStorageError(true);
+    }
+
+    setCameraSession(
+      (current) => current + 1
+    );
+  };
+
+  /* ---------- EXIT VERIFICATION ---------- */
+
+  const exitVerification = () => {
+    if (isCapturing || validationLock.current) {
+      return;
+    }
+
+    // Leaving the screen discards temporary files.
+    if (
+      !clearVerificationSession(
+        sessionDirectory.current
+      )
+    ) {
+      Alert.alert(
+        "Cleanup Failed",
+        "Unable to remove temporary photos. Please try again."
+      );
+
+      return;
+    }
+
+    sessionDirectory.current = null;
+
+    console.log("VERIFICATION CLOSED");
+
+    router.back();
+  };
+
+  const handleBack = () => {
+    if (isCapturing || validationLock.current) {
+      return;
+    }
+
+    if (step === "complete") {
+      exitVerification();
+      return;
+    }
+
+    if (!preview && !idFile && !selfieFile) {
+      exitVerification();
+      return;
+    }
+
+    Alert.alert(
+      "Cancel Verification?",
+      "Your captured photos will be deleted.",
+      [
+        {
+          text: "Continue",
+          style: "cancel",
+        },
+        {
+          text: "Discard Photos",
+          style: "destructive",
+          onPress: exitVerification,
+        },
+      ]
+    );
+  };
+
+  /* ---------- CURRENT STEP ---------- */
+
+  const stepNumber =
+    step === "id" ? 1 : step === "selfie" ? 2 : 3;
+
+  /* ---------- HEADER ---------- */
+
+  const renderHeader = () => (
+    <View
+      style={[
+        styles.header,
+        { paddingTop: insets.top + 16 },
+      ]}
+    >
+      <TouchableOpacity
+        style={styles.backButton}
+        onPress={handleBack}
+        disabled={isCapturing || isValidating}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <Ionicons
+          name="chevron-back"
+          size={26}
+          color={colors.textGreenBg}
+        />
+      </TouchableOpacity>
+
+      <Text style={styles.headerTitle}>
+        ID Verification
+      </Text>
+    </View>
+  );
+
+  /* ---------- PROGRESS INDICATOR ---------- */
+
+  const renderProgress = () => (
+    <View style={styles.progressContainer}>
+      <Text style={styles.progressText}>
+        Step {stepNumber} of 3
+      </Text>
+
+      <View style={styles.progressRow}>
+        {[1, 2, 3].map((number) => (
+          <View
+            key={number}
+            style={[
+              styles.progressBar,
+              number <= stepNumber &&
+                styles.progressActive,
+            ]}
+          />
+        ))}
+      </View>
+    </View>
+  );
+
+  /* ---------- WEB FALLBACK ---------- */
+
+  if (Platform.OS === "web") {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+
+        <View style={styles.centerContent}>
+          <Ionicons
+            name="phone-portrait-outline"
+            size={64}
+            color={colors.primary}
+          />
+
+          <Text style={styles.title}>
+            Mobile Device Required
+          </Text>
+
+          <Text style={styles.description}>
+            Please use the mobile application
+            to capture your student ID and selfie.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- STORAGE ERROR ---------- */
+
+  if (storageError) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+
+        <View style={styles.centerContent}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={64}
+            color={colors.error}
+          />
+
+          <Text style={styles.title}>
+            Storage Error
+          </Text>
+
+          <Text style={styles.description}>
+            Unable to prepare temporary storage
+            for your verification photos.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.primaryButton}
+            onPress={retryStorage}
+          >
+            <Text style={styles.primaryButtonText}>
+              Try Again
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- STORAGE LOADING ---------- */
+
+  if (!storageReady) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+
+        <View style={styles.centerContent}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
+          />
+
+          <Text style={styles.description}>
+            Preparing verification...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- COMPLETION SCREEN ---------- */
+
+  if (step === "complete") {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+        {renderProgress()}
+
+        <View style={styles.centerContent}>
+          <View style={styles.successCircle}>
+            <Ionicons
+              name="checkmark"
+              size={90}
+              color={colors.primary}
+            />
+          </View>
+
+          <Text style={styles.successTitle}>
+            Thank you!
+          </Text>
+
+          <Text style={styles.description}>
+            Your student ID and selfie have passed
+            the initial photo checks. Your identity
+            has not yet been verified.
+          </Text>
+
+          <View style={styles.successDetails}>
+            <View style={styles.successRow}>
+              <Ionicons
+                name="checkmark-circle"
+                size={24}
+                color={colors.primary}
+              />
+
+              <Text style={styles.successText}>
+                Student ID captured
+              </Text>
+            </View>
+
+            <View style={styles.successRow}>
+              <Ionicons
+                name="checkmark-circle"
+                size={24}
+                color={colors.primary}
+              />
+
+              <Text style={styles.successText}>
+                Selfie captured
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.note}>
+            {idFile && selfieFile
+              ? "Both photos are ready for testing. Temporary photos will be deleted when you leave this screen."
+              : "Image files are unavailable."}
+          </Text>
+
+          <TouchableOpacity
+            style={styles.primaryButton}
+            onPress={exitVerification}
+          >
+            <Text style={styles.primaryButtonText}>
+              Done
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={restartVerification}
+          >
+            <Text style={styles.secondaryButtonText}>
+              Start Again
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- PERMISSION LOADING ---------- */
+
+  if (!permission) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+
+        <View style={styles.centerContent}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
+          />
+
+          <Text style={styles.description}>
+            Checking camera permission...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- REQUEST PERMISSION ---------- */
+
+  if (!permission.granted) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+        {renderProgress()}
+
+        <View style={styles.centerContent}>
+          <Ionicons
+            name="camera-outline"
+            size={72}
+            color={colors.primary}
+          />
+
+          <Text style={styles.title}>
+            Camera Permission
+          </Text>
+
+          <Text style={styles.description}>
+            Allow camera access to capture your
+            student ID and selfie.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.primaryButton}
+            onPress={handlePermission}
+          >
+            <Text style={styles.primaryButtonText}>
+              {permission.canAskAgain
+                ? "Allow Camera Access"
+                : "Open Settings"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- PHOTO REVIEW SCREEN ---------- */
+
+  if (preview) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+        {renderProgress()}
+
+        <View
+          style={[
+            styles.reviewContent,
+            {
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
+          <Text style={styles.title}>
+            {step === "id"
+              ? "Review your Student ID"
+              : "Review your Selfie"}
+          </Text>
+
+          <Text style={styles.description}>
+            Make sure your photo is clear
+            before continuing.
+          </Text>
+
+          <View style={styles.imageContainer}>
+          <Image
+          key={preview.uri}
+            source={{ uri: preview.uri }}
+            style={[
+            styles.previewImage,
+            step === "selfie" && {
+            transform: [{ scaleX: -1 }],
+             },
+            ]}
+            resizeMode="contain"
+          />
+          </View>
+
+          <View
+            accessibilityLiveRegion="polite"
+            style={{
+              marginBottom: 8,
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: isValidating
+                ? colors.border
+                : validation?.valid
+                  ? "#A5D6A7"
+                  : "#FCA5A5",
+              backgroundColor: isValidating
+                ? colors.surface
+                : validation?.valid
+                  ? "#E8F5E9"
+                  : "#FEE2E2",
+            }}
+          >
+            {isValidating ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                }}
+              >
+                <ActivityIndicator
+                  color={colors.primary}
+                />
+
+                <Text style={{ color: colors.text }}>
+                  {step === "id"
+                    ? "Checking student ID..."
+                    : "Detecting face..."}
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <Ionicons
+                  name={
+                    validation?.valid
+                      ? "checkmark-circle"
+                      : "alert-circle"
+                  }
+                  size={24}
+                  color={
+                    validation?.valid
+                      ? colors.primary
+                      : "#B91C1C"
+                  }
+                />
+
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    lineHeight: 18,
+                    color: validation?.valid
+                      ? colors.primary
+                      : "#B91C1C",
+                  }}
+                >
+                  {validation?.message ||
+                    "Waiting for validation..."}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.primaryButton,
+              (
+                !validation?.valid ||
+                isValidating ||
+                validatedUri !== preview.uri
+              ) && styles.disabled,
+            ]}
+            disabled={
+              !validation?.valid ||
+              isValidating ||
+              validatedUri !== preview.uri
+            }
+            onPress={confirmPhoto}
+          >
+            <Text style={styles.primaryButtonText}>
+              {step === "id"
+                ? "Confirm ID & Continue"
+                : "Confirm Selfie"}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.secondaryButton,
+              isValidating && styles.disabled,
+            ]}
+            disabled={isValidating}
+            onPress={retakePhoto}
+          >
+            <Ionicons
+              name="refresh-outline"
+              size={20}
+              color={colors.primary}
+            />
+
+            <Text style={styles.secondaryButtonText}>
+              Retake Photo
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  /* ---------- LIVE SELFIE CAMERA ---------- */
+
+if (String(step) === "selfie") {
+  return (
+    <View style={styles.container}>
+      {renderHeader()}
+      {renderProgress()}
+
+      <View style={styles.cameraInstructions}>
+        <Text style={styles.title}>
+          Take a Selfie
+        </Text>
+
+        <Text style={styles.description}>
+          Position your face inside the oval.
+          Make sure the area is well-lit.
+        </Text>
+      </View>
+
+      <LiveSelfieCamera
+        key={`selfie-${cameraSession}`}
+        onCapture={handleLiveSelfieCapture}
+      />
+
+      <View
+        style={{
+          height: insets.bottom,
+        }}
+      />
+    </View>
+  );
+}
+
+  /* ---------- LIVE CAMERA SCREEN ---------- */
+
+  return (
+    <View style={styles.container}>
+      {renderHeader()}
+      {renderProgress()}
+
+      <View style={styles.cameraInstructions}>
+        <Text style={styles.title}>
+          {step === "id"
+            ? "Capture Student ID"
+            : "Take a Selfie"}
+        </Text>
+
+        <Text style={styles.description}>
+          {step === "id"
+            ? "Hold your student ID vertically inside the frame and move a little closer."
+            : "Position your face inside the oval."}
+        </Text>
+      </View>
+
+      <View style={styles.cameraContainer}>
+        {!cameraError && (
+          <CameraView
+            key={`${step}-${cameraSession}`}
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing={step === "id" ? "back" : "front"}
+            mode="picture"
+            animateShutter={false}
+            mirror={step === "selfie"}
+            onCameraReady={() => {
+              console.log("CAMERA READY:", step);
+              setCameraReady(true);
+            }}
+            onMountError={(error) => {
+              console.error(
+                "CAMERA MOUNT ERROR:",
+                step,
+                error.message
+              );
+
+              setCameraReady(false);
+              setCameraError(error.message);
+            }}
+          />
+        )}
+
+        {/* ---------- ALIGNMENT GUIDE ---------- */}
+
+        {!cameraError && (
+          <View
+            pointerEvents="none"
+            style={styles.cameraOverlay}
+          >
+            {step === "id" ? (
+              <View style={styles.idFrame}>
+                <View
+                  style={[
+                    styles.corner,
+                    styles.topLeft,
+                  ]}
+                />
+
+                <View
+                  style={[
+                    styles.corner,
+                    styles.topRight,
+                  ]}
+                />
+
+                <View
+                  style={[
+                    styles.corner,
+                    styles.bottomLeft,
+                  ]}
+                />
+
+                <View
+                  style={[
+                    styles.corner,
+                    styles.bottomRight,
+                  ]}
+                />
+              </View>
+            ) : (
+              <View style={styles.selfieFrame} />
+            )}
+
+            <Text style={styles.overlayText}>
+              {step === "id"
+                ? (autoScanEnabled ? scanMessage : "Keep all four corners visible")
+                : "Look directly at the camera"}
+            </Text>
+          </View>
+        )}
+
+        {/* ---------- CAMERA LOADING ---------- */}
+
+        {!cameraReady && !cameraError && (
+          <View style={styles.loadingOverlay}>
+            <ActivityIndicator
+              size="large"
+              color="#FFFFFF"
+            />
+
+            <Text style={styles.overlayText}>
+              Starting camera...
+            </Text>
+          </View>
+        )}
+
+        {/* ---------- CAMERA ERROR ---------- */}
+
+        {cameraError && (
+          <View style={styles.loadingOverlay}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={48}
+              color="#FFFFFF"
+            />
+
+            <Text style={styles.overlayText}>
+              Unable to start camera.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => {
+                setCameraReady(false);
+                setCameraError(null);
+
+                setCameraSession(
+                  (current) => current + 1
+                );
+              }}
+            >
+              <Text style={styles.primaryButtonText}>
+                Retry Camera
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* ---------- CAPTURE BUTTON ---------- */}
+
+      <View
+        style={[
+          styles.captureControls,
+          {
+            paddingBottom: insets.bottom + 20,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          activeOpacity={0.7}
+          style={[
+            styles.shutterButton,
+            (!cameraReady || isCapturing) &&
+              styles.disabled,
+          ]}
+          onPress={() => capturePhoto(false)}
+          disabled={!cameraReady || isCapturing}
+          accessibilityRole="button"
+          accessibilityLabel={
+            step === "id"
+              ? "Capture Student ID"
+              : "Capture Selfie"
+          }
+        >
+          {isCapturing ? (
+            <ActivityIndicator
+              color={colors.primary}
+              size="large"
+            />
+          ) : (
+            <View style={styles.shutterInner} />
+          )}
+        </TouchableOpacity>
+
+        <Text style={styles.captureLabel}>
+          {isCapturing ? "Scanning..." : "Capture Student ID Manually"}
+        </Text>
+        <TouchableOpacity
+          disabled={isCapturing}
+          onPress={() => {
+            setAutoScanEnabled((current) => !current);
+            setScanMessage("Position your student ID inside the frame.");
+          }}
+          style={{ marginTop: 12, padding: 8, opacity: isCapturing ? 0.5 : 1 }}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle automatic ID scanning"
+        >
+          <Text style={{ color: colors.primary, fontWeight: "600" }}>
+            {autoScanEnabled ? "Auto Scan: ON" : "Auto Scan: OFF"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+/* ---------- STYLES ---------- */
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+
+  header: {
+    backgroundColor: colors.primary,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+
+  backButton: {
+    marginRight: 8,
+  },
+
+  headerTitle: {
+    color: colors.textGreenBg,
+    fontSize: 23,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+
+  progressContainer: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 12,
+  },
+
+  progressText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 10,
+  },
+
+  progressRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+
+  progressBar: {
+    flex: 1,
+    height: 5,
+    borderRadius: 10,
+    backgroundColor: colors.border,
+  },
+
+  progressActive: {
+    backgroundColor: colors.primary,
+  },
+
+  cameraInstructions: {
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+  },
+
+  title: {
+    color: colors.primary,
+    fontSize: 23,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+
+  description: {
+    color: colors.textMuted,
+    fontSize: 13,
+    lineHeight: 21,
+    textAlign: "center",
+    marginTop: 8,
+  },
+
+  cameraContainer: {
+    flex: 1,
+    minHeight: 220,
+    backgroundColor: "#111111",
+    marginHorizontal: 16,
+    borderRadius: 20,
+    overflow: "hidden",
+  },
+
+  cameraOverlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  /* ---------- PORTRAIT ID FRAME ---------- */
+
+  idFrame: {
+    width: "58%",
+    maxWidth: 220,
+    aspectRatio: 7 / 11,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.5)",
+    borderRadius: 12,
+  },
+
+  corner: {
+    position: "absolute",
+    width: 30,
+    height: 30,
+    borderColor: "#FFFFFF",
+  },
+
+  topLeft: {
+    top: -1,
+    left: -1,
+    borderTopWidth: 4,
+    borderLeftWidth: 4,
+    borderTopLeftRadius: 12,
+  },
+
+  topRight: {
+    top: -1,
+    right: -1,
+    borderTopWidth: 4,
+    borderRightWidth: 4,
+    borderTopRightRadius: 12,
+  },
+
+  bottomLeft: {
+    bottom: -1,
+    left: -1,
+    borderBottomWidth: 4,
+    borderLeftWidth: 4,
+    borderBottomLeftRadius: 12,
+  },
+
+  bottomRight: {
+    bottom: -1,
+    right: -1,
+    borderBottomWidth: 4,
+    borderRightWidth: 4,
+    borderBottomRightRadius: 12,
+  },
+
+  selfieFrame: {
+    width: "65%",
+    maxWidth: 240,
+    aspectRatio: 0.78,
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    borderStyle: "dashed",
+    borderRadius: 200,
+  },
+
+  overlayText: {
+    fontSize: 12,
+    color: "#FFFFFF",
+    textAlign: "center",
+    marginTop: 16,
+    fontWeight: "600",
+    backgroundColor: "rgba(0,0,0,0.5)",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+
+  loadingOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#111111",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+
+  retryButton: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 16,
+  },
+
+  captureControls: {
+    alignItems: "center",
+    paddingTop: 20,
+  },
+
+  shutterButton: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 4,
+    borderColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background,
+  },
+
+  shutterInner: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: colors.primary,
+  },
+
+  disabled: {
+    opacity: 0.4,
+  },
+
+  captureLabel: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 12,
+  },
+
+  centerContent: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 28,
+    paddingBottom: 30,
+    gap: 12,
+  },
+
+  reviewContent: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 30,
+  },
+
+  imageContainer: {
+    flex: 1,
+    minHeight: 180,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    overflow: "hidden",
+    marginTop: 20,
+    marginBottom: 20,
+  },
+
+  previewImage: {
+    width: "100%",
+    height: "100%",
+  },
+
+  primaryButton: {
+    minHeight: 50,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    marginTop: 12,
+  },
+
+  primaryButtonText: {
+    color: colors.textGreenBg,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+
+  secondaryButton: {
+    minHeight: 48,
+    alignSelf: "stretch",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 14,
+    marginTop: 12,
+  },
+
+  secondaryButtonText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
+  successCircle: {
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    borderWidth: 5,
+    borderColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+
+  successTitle: {
+    color: colors.text,
+    fontSize: 28,
+    fontWeight: "800",
+  },
+
+  successDetails: {
+    alignSelf: "stretch",
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 16,
+    marginTop: 12,
+    gap: 14,
+  },
+
+  successRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  successText: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
+  note: {
+    color: colors.textMuted,
+    fontSize: 11,
+    textAlign: "center",
+    lineHeight: 18,
+  },
+});
