@@ -148,3 +148,89 @@ export function formatPrice(
     maximumFractionDigits: 2,
   });
 }
+
+/* ---------- Create Listing ---------- */
+
+const API_CONDITION_VALUES: Record<Condition, APICondition> = {
+  New: "new",
+  "Like New": "like_new",
+  Good: "good",
+  Fair: "fair",
+};
+
+export interface NewListingInput {
+  title: string;
+  price: string;
+  description: string;
+  category: string;
+  condition: Condition;
+  photos: string[]; // local file uris
+}
+
+function postForm(
+  url: string,
+  form: FormData,
+  token: string
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.onload = () =>
+      resolve({ status: xhr.status, body: xhr.responseText });
+    xhr.onerror = () => reject(new Error("Network request failed"));
+    xhr.ontimeout = () => reject(new Error("Request timed out"));
+    xhr.timeout = 30000;
+    xhr.send(form);
+  });
+}
+
+export async function createListing(
+  input: NewListingInput,
+  token: string
+): Promise<{ id: string; status: string }> {
+  const form = new FormData();
+  form.append("title", input.title.trim());
+  form.append("price", input.price);
+  form.append("description", input.description.trim());
+  form.append("category", input.category.toLowerCase());
+  form.append("condition", API_CONDITION_VALUES[input.condition]);
+
+  input.photos.forEach((uri, i) => {
+    const isPng = uri.toLowerCase().endsWith(".png");
+    form.append("images", {
+      uri,
+      name: `photo-${i}.${isPng ? "png" : "jpg"}`,
+      type: isPng ? "image/png" : "image/jpeg",
+    } as any);
+  });
+
+  const { status, body } = await postForm(
+    getEndpoint("/api/listing"),
+    form,
+    token
+  );
+
+  if (status < 200 || status >= 300) {
+    let message = "Unable to post your listing. Please try again.";
+
+    if (status === 401) {
+      message = "Please log in again to post a listing.";
+    } else if (status === 403) {
+      message = "Verify your student ID before posting.";
+    } else if (status === 422) {
+      message = "Some listing details are invalid. Please check the form.";
+    } else if (status >= 500) {
+      message = "The listing server encountered an error. Please try again later.";
+    }
+
+    if (__DEV__) {
+      console.warn(`Listing API: POST /api/listing returned ${status}`, body);
+    }
+
+    throw new ListingAPIError(message, status);
+  }
+
+  return JSON.parse(body) as { id: string; status: string };
+}
