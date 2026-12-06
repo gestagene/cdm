@@ -14,21 +14,30 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/theme';
+import { authService, ApiError } from '../../services/api';
  
 export default function Login() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [hidden, setHidden] = useState(true);
 
-const [isLoading, setIsLoading] = useState(false);
-const onLogin = () => {
-  setIsLoading(true);
-  // fake delay for now. Later this is where the database call goes.
-  setTimeout(() => {
-    setIsLoading(false);
-    router.replace('/(tabs)');
-  }, 1500);
-};
+  const [isLoading, setIsLoading] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const onLogin = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      await authService.login({ username, password });
+      router.replace('/(tabs)');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong');
+    } finally {
+      setIsLoading(false);
+    }
+  };
  
   return (
     <KeyboardAvoidingView
@@ -52,6 +61,9 @@ const onLogin = () => {
         <View style={styles.card}>
           <View style={styles.inputWrapper}>
             <TextInput
+              value={username}
+              onChangeText={setUsername}
+              autoCorrect={false}
               style={styles.input}
               placeholder="Username"
               placeholderTextColor={colors.textMuted}
@@ -62,6 +74,8 @@ const onLogin = () => {
  
           <View style={styles.inputWrapper}>
             <TextInput
+              value={password}
+              onChangeText={setPassword}
               style={styles.input}
               placeholder="Password"
               placeholderTextColor={colors.textMuted}
@@ -86,7 +100,7 @@ const onLogin = () => {
           <TouchableOpacity style={styles.forgot} disabled={isLoading}>
             <Text style={styles.link}>Forgot password?</Text>
           </TouchableOpacity>
- 
+           {error && <Text style={{ color: 'red', marginBottom: 8 }}>{error}</Text>}
            <TouchableOpacity
             activeOpacity={0.85}
             style={[
