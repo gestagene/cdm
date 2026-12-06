@@ -1,6 +1,11 @@
-
-import { useState } from "react";
 import {
+  useEffect,
+  useState,
+} from "react";
+
+import {
+  ActivityIndicator,
+  Image,
   View,
   Text,
   StyleSheet,
@@ -9,32 +14,49 @@ import {
   TextInput,
 } from "react-native";
 
-import { useLocalSearchParams, router } from "expo-router";
+import {
+  useLocalSearchParams,
+  router,
+} from "expo-router";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
+
 import { colors } from "../constants/theme";
 
-/* ---------- Types ---------- */
+import type { Condition } from "../types/listing";
+import type { ListingDetails } from "../types/listingApi";
 
-type Condition =
-  | "Like New"
-  | "Used - Good"
-  | "Used - Fair";
+import {
+  getListingDetails,
+  formatCondition,
+  formatCategory,
+  formatPrice,
+} from "../services/listingService";
+
+/* ---------- Condition Colors ---------- */
 
 const CONDITION_COLORS: Record<
   Condition,
   { bg: string; fg: string }
 > = {
+  New: {
+    bg: "#D9F7E2",
+    fg: "#0B5A2B",
+  },
+
   "Like New": {
     bg: "#D9F7E2",
     fg: "#0B5A2B",
   },
-  "Used - Good": {
+
+  Good: {
     bg: "#D9F7E2",
     fg: "#2E7D4F",
   },
-  "Used - Fair": {
+
+  Fair: {
     bg: "#FFEFB8",
     fg: "#8A6A00",
   },
@@ -43,61 +65,165 @@ const CONDITION_COLORS: Record<
 /* ---------- Screen ---------- */
 
 export default function ItemScreen() {
-  const [search, setSearch] = useState("");
-
-  const {
-    id,
-    title,
-    description,
-    price,
-    condition,
-    category,
-  } = useLocalSearchParams<{
+  const { id } = useLocalSearchParams<{
     id?: string;
-    title?: string;
-    description?: string;
-    price?: string;
-    condition?: string;
-    category?: string;
   }>();
+
+  return (
+    <ItemContent
+      key={id ?? "missing"}
+      id={id}
+    />
+  );
+}
+
+/* ---------- Item Content ---------- */
+
+function ItemContent({
+  id,
+}: {
+  id?: string;
+}) {
+  const [search, setSearch] =
+    useState("");
+
+  const [listing, setListing] =
+    useState<ListingDetails | null>(null);
+
+  const [loading, setLoading] =
+    useState(Boolean(id));
+
+  const [error, setError] =
+    useState<string | null>(
+      id ? null : "Invalid listing ID."
+    );
+
+  const [retryCount, setRetryCount] =
+    useState(0);
+
+  const [imageIndex, setImageIndex] =
+    useState(0);
+
+  const [failedImages, setFailedImages] =
+    useState<string[]>([]);
+
+  /* ---------- Fetch Product ---------- */
+
+  useEffect(() => {
+    if (!id) {
+      return;
+    }
+
+    const controller =
+      new AbortController();
+
+    const listingId = id;
+
+    async function loadProduct() {
+      try {
+        const product =
+          await getListingDetails(
+            listingId,
+            controller.signal
+          );
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setListing(product);
+        setImageIndex(0);
+        setFailedImages([]);
+        setError(null);
+      } catch (err) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load product."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadProduct();
+
+    return () => controller.abort();
+  }, [id, retryCount]);
+
+  /* ---------- Retry ---------- */
+
+  const retry = () => {
+    if (!id || loading) {
+      return;
+    }
+
+    setError(null);
+    setLoading(true);
+
+    setRetryCount(
+      (current) => current + 1
+    );
+  };
 
   /* ---------- Search Navigation ---------- */
 
   const handleSearch = () => {
-    const query = search.trim();
-
     router.replace({
       pathname: "/(tabs)",
       params: {
-        search: query,
+        search: search.trim(),
       },
     });
   };
 
-  /* ---------- Product Condition ---------- */
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
+  };
 
-  const validConditions: Condition[] = [
-    "Like New",
-    "Used - Good",
-    "Used - Fair",
-  ];
+  /* ---------- Product Information ---------- */
 
-  const productCondition: Condition =
-    validConditions.includes(condition as Condition)
-      ? (condition as Condition)
-      : "Used - Good";
+  const productCondition =
+    listing
+      ? formatCondition(listing.condition)
+      : "Good";
 
-  const badge = CONDITION_COLORS[productCondition];
+  const badge =
+    CONDITION_COLORS[productCondition];
 
-  const formattedPrice = (
-    Number(price) || 0
-  ).toLocaleString("en-PH");
+  const images = [
+    ...(listing?.images ?? []),
+  ].sort(
+    (a, b) => a.position - b.position
+  );
+
+  const currentImage =
+    images[imageIndex];
+
+  const showImage =
+    Boolean(currentImage?.url) &&
+    !failedImages.includes(
+      currentImage?.url ?? ""
+    );
+
+  /* ---------- UI ---------- */
 
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
 
       {/* Marketplace Header */}
+
       <SafeAreaView
         edges={["top"]}
         style={styles.header}
@@ -106,9 +232,10 @@ export default function ItemScreen() {
           Colegio De Marketplace
         </Text>
 
-        {/* Functional Search Bar */}
         <View style={styles.searchBar}>
-          <Pressable onPress={handleSearch}>
+          <Pressable
+            onPress={handleSearch}
+          >
             <Ionicons
               name="search-outline"
               size={20}
@@ -119,7 +246,9 @@ export default function ItemScreen() {
           <TextInput
             style={styles.searchInput}
             placeholder="Search NSTP Uniform..."
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={
+              colors.textMuted
+            }
             value={search}
             onChangeText={setSearch}
             onSubmitEditing={handleSearch}
@@ -128,111 +257,286 @@ export default function ItemScreen() {
         </View>
       </SafeAreaView>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Back Button */}
-        <View style={styles.backHeader}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Ionicons
-              name="chevron-back"
-              size={22}
-              color={colors.text}
-            />
-          </Pressable>
-        </View>
+      {/* Back Button */}
 
-        {/* Product Image Placeholder */}
-        <View style={styles.imageContainer}>
+      <View style={styles.backHeader}>
+        <Pressable
+          style={styles.backButton}
+          onPress={handleBack}
+        >
           <Ionicons
-            name="image-outline"
-            size={48}
-            color="#C5C5C5"
+            name="chevron-back"
+            size={22}
+            color={colors.text}
+          />
+        </Pressable>
+      </View>
+
+      {/* Loading State */}
+
+      {loading ? (
+        <View style={styles.stateContainer}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
           />
 
-          <Text style={styles.imagePlaceholderText}>
-            Product Image
+          <Text style={styles.stateText}>
+            Loading product...
           </Text>
-
-          <View style={styles.pagination}>
-            <View style={styles.activeDot} />
-            <View style={styles.inactiveDot} />
-          </View>
         </View>
+      ) : error || !listing ? (
+        <View style={styles.stateContainer}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={44}
+            color={colors.textMuted}
+          />
 
-        {/* Product Information */}
-        <View style={styles.productInfo}>
-          <Text style={styles.price}>
-            ₱ {formattedPrice}
+          <Text style={styles.stateTitle}>
+            Unable to load product
           </Text>
 
-          <Text style={styles.title}>
-            {title || "Untitled Product"}
+          <Text style={styles.stateText}>
+            {error ??
+              "Product not available."}
           </Text>
+
+          {id && (
+            <Pressable
+              style={styles.retryButton}
+              onPress={retry}
+            >
+              <Text style={styles.retryText}>
+                Try Again
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={
+            false
+          }
+          contentContainerStyle={
+            styles.scrollContent
+          }
+        >
+          {/* Product Images */}
 
           <View
-            style={[
-              styles.badge,
-              { backgroundColor: badge.bg },
-            ]}
+            style={styles.imageContainer}
           >
-            <Text
+            {showImage && currentImage ? (
+              <Image
+                source={{
+                  uri: currentImage.url,
+                }}
+                style={styles.image}
+                resizeMode="contain"
+                onError={() => {
+                  setFailedImages(
+                    (current) => [
+                      ...current,
+                      currentImage.url,
+                    ]
+                  );
+                }}
+              />
+            ) : (
+              <>
+                <Ionicons
+                  name="image-outline"
+                  size={48}
+                  color="#C5C5C5"
+                />
+
+                <Text
+                  style={
+                    styles.imagePlaceholderText
+                  }
+                >
+                  Product Image Unavailable
+                </Text>
+              </>
+            )}
+
+            {/* Previous Image */}
+
+            {imageIndex > 0 && (
+              <Pressable
+                accessibilityLabel="Previous image"
+                style={[
+                  styles.imageArrow,
+                  styles.previousArrow,
+                ]}
+                onPress={() =>
+                  setImageIndex(
+                    (current) =>
+                      Math.max(
+                        0,
+                        current - 1
+                      )
+                  )
+                }
+              >
+                <Ionicons
+                  name="chevron-back"
+                  size={22}
+                  color="#333333"
+                />
+              </Pressable>
+            )}
+
+            {/* Next Image */}
+
+            {imageIndex <
+              images.length - 1 && (
+              <Pressable
+                accessibilityLabel="Next image"
+                style={[
+                  styles.imageArrow,
+                  styles.nextArrow,
+                ]}
+                onPress={() =>
+                  setImageIndex(
+                    (current) =>
+                      Math.min(
+                        images.length - 1,
+                        current + 1
+                      )
+                  )
+                }
+              >
+                <Ionicons
+                  name="chevron-forward"
+                  size={22}
+                  color="#333333"
+                />
+              </Pressable>
+            )}
+
+            {/* Image Pagination */}
+
+            {images.length > 1 && (
+              <View
+                style={styles.pagination}
+              >
+                {images.map(
+                  (image, index) => (
+                    <Pressable
+                      key={`${image.position}-${index}`}
+                      accessibilityLabel={`Show image ${index + 1}`}
+                      onPress={() =>
+                        setImageIndex(index)
+                      }
+                      style={
+                        index === imageIndex
+                          ? styles.activeDot
+                          : styles.inactiveDot
+                      }
+                      hitSlop={8}
+                    />
+                  )
+                )}
+              </View>
+            )}
+          </View>
+
+          {/* Product Information */}
+
+          <View style={styles.productInfo}>
+            <Text style={styles.price}>
+              {"\u20B1"}{" "}
+              {formatPrice(listing.price)}
+            </Text>
+
+            <Text style={styles.title}>
+              {listing.title}
+            </Text>
+
+            <View
               style={[
-                styles.badgeText,
-                { color: badge.fg },
+                styles.badge,
+                {
+                  backgroundColor:
+                    badge.bg,
+                },
               ]}
             >
-              {productCondition}
+              <Text
+                style={[
+                  styles.badgeText,
+                  { color: badge.fg },
+                ]}
+              >
+                {productCondition}
+              </Text>
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+
+          <View style={styles.actionRow}>
+            <Pressable
+              style={styles.messageButton}
+              onPress={() =>
+                router.push(
+                  "/(tabs)/messages"
+                )
+              }
+            >
+              <Text
+                style={styles.messageText}
+              >
+                Message
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.moreButton}
+              onPress={() =>
+                console.log(
+                  "More options for:",
+                  listing.id
+                )
+              }
+            >
+              <Ionicons
+                name="ellipsis-vertical"
+                size={20}
+                color={colors.text}
+              />
+            </Pressable>
+          </View>
+
+          {/* Product Details */}
+
+          <View
+            style={styles.detailsSection}
+          >
+            <Text
+              style={styles.detailsTitle}
+            >
+              Details
+            </Text>
+
+            <Text
+              style={styles.description}
+            >
+              {listing.description ||
+                "No description available."}
+            </Text>
+
+            <Text style={styles.category}>
+              Category:{" "}
+              {formatCategory(
+                listing.category
+              )}
             </Text>
           </View>
-        </View>
-
-        {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          <Pressable
-            style={styles.messageButton}
-            onPress={() =>
-              router.push("/(tabs)/messages")
-            }
-          >
-            <Text style={styles.messageText}>
-              Message
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.moreButton}
-            onPress={() =>
-              console.log("More options for:", id)
-            }
-          >
-            <Ionicons
-              name="ellipsis-vertical"
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
-        </View>
-
-        {/* Product Details */}
-        <View style={styles.detailsSection}>
-          <Text style={styles.detailsTitle}>
-            Details
-          </Text>
-
-          <Text style={styles.description}>
-            {description || "No description available."}
-          </Text>
-
-          <Text style={styles.category}>
-            Category: {category || "Uncategorized"}
-          </Text>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -303,6 +607,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     justifyContent: "center",
     alignItems: "center",
+    overflow: "hidden",
+  },
+
+  image: {
+    width: "100%",
+    height: "100%",
   },
 
   imagePlaceholderText: {
@@ -311,24 +621,42 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
 
+  imageArrow: {
+    position: "absolute",
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.85)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  previousArrow: {
+    left: 8,
+  },
+
+  nextArrow: {
+    right: 8,
+  },
+
   pagination: {
     position: "absolute",
     bottom: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 8,
   },
 
   activeDot: {
-    width: 5,
-    height: 5,
+    width: 7,
+    height: 7,
     borderRadius: 5,
     backgroundColor: "#333333",
   },
 
   inactiveDot: {
-    width: 5,
-    height: 5,
+    width: 7,
+    height: 7,
     borderRadius: 5,
     backgroundColor: "#BDBDBD",
   },
@@ -418,5 +746,39 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
     marginTop: 5,
+  },
+
+  stateContainer: {
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 50,
+    gap: 12,
+  },
+
+  stateTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.text,
+    textAlign: "center",
+  },
+
+  stateText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+
+  retryButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+  },
+
+  retryText: {
+    color: colors.textGreenBg,
+    fontSize: 13,
+    fontWeight: "600",
   },
 });
