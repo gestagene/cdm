@@ -1,281 +1,372 @@
 import * as SecureStore from "expo-secure-store";
- 
-/* =========================================================
- * CONFIG
- * ======================================================= */
-// Android emulator -> host machine is 10.0.2.2. Use your LAN IP on a real device.
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://10.0.2.2:8000";
- 
-// Adjust to match how you mount the routers in main.py
-const ROUTES = {
-  account: "/account",
-  verification: "/verification",
-};
- 
-/* =========================================================
- * TYPES
- * ======================================================= */
-export interface UserRegister {
-  username: string; // 3-20 chars, lowercase letters/digits, optional single underscore
-  password: string; // 8-64 chars
-  phone_number: string; // +639XXXXXXXXX
-}
-export interface UserLogin {
-  username: string;
-  password: string;
-}
-export interface UserOut {
-  id: string;
-  username: string;
-  verification_level: string;
-}
-export interface Token {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
-}
-export interface VerificationOut {
-  id: string;
-  status: string;
-  reject_reason: string | null;
-}
-export interface VerificationStatusOut {
-  id_verified: boolean;
-  latest_status: string | null;
-  reject_reason: string | null;
-  attempts_left: number;
-}
-/** React Native file reference (expo-image-picker / expo-camera). */
-export interface ImageFile {
-  uri: string;
-  name?: string;
-  type?: string; // e.g. "image/jpeg"
-}
- 
-/* =========================================================
- * ERRORS
- * ======================================================= */
+
+import { ACCOUNT_API_URL } from "../constants/api";
+import type { Token } from "../types/auth";
+
+/* ---------- API CONFIGURATION ---------- */
+
+export const API_URL = ACCOUNT_API_URL.replace(/\/+$/, "");
+
+/* ---------- API ERRORS ---------- */
+
 export class ApiError extends Error {
-  status: number;
-  detail: unknown;
-  constructor(status: number, detail: unknown) {
+  constructor(
+    public readonly status: number,
+    public readonly detail: unknown
+  ) {
     super(ApiError.format(detail, status));
-    this.status = status;
-    this.detail = detail;
+    this.name = "ApiError";
   }
-  private static format(detail: unknown, status: number): string {
-    if (typeof detail === "string") return detail;
-    // FastAPI 422: [{ loc: [...], msg: "...", type: "..." }]
+
+  private static format(
+    detail: unknown,
+    status: number
+  ): string {
+    if (typeof detail === "string") {
+      return detail;
+    }
+
     if (Array.isArray(detail)) {
       return detail
-        .map((d: any) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg}`)
+        .map((entry: unknown) => {
+          if (
+            typeof entry === "object" &&
+            entry !== null &&
+            "msg" in entry &&
+            typeof entry.msg === "string"
+          ) {
+            return entry.msg;
+          }
+
+          return "Invalid input.";
+        })
         .join("\n");
     }
-    return `Request failed (${status})`;
+
+    return `Request failed (${status}).`;
   }
 }
- 
-/* =========================================================
- * TOKEN STORAGE
- * ======================================================= */
-const ACCESS_KEY = "access_token";
-const REFRESH_KEY = "refresh_token";
-let accessCache: string | null = null;
-let refreshCache: string | null = null;
-let onSessionExpired: (() => void) | null = null;
- 
+
+/* ---------- TOKEN STORAGE ---------- */
+
+const SESSION_KEY = "cdm_auth_session";
+
+let session: Token | null = null;
+
+let sessionExpiredHandler:
+  | (() => void)
+  | null = null;
+
 export const tokenStore = {
   async load() {
-    accessCache = await SecureStore.getItemAsync(ACCESS_KEY);
-    refreshCache = await SecureStore.getItemAsync(REFRESH_KEY);
-    return { access: accessCache, refresh: refreshCache };
+    const stored =
+      await SecureStore.getItemAsync(SESSION_KEY);
+
+    session = null;
+
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored) as Token;
+
+        if (
+          typeof parsed.access_token === "string" &&
+          parsed.access_token.length > 0 &&
+          typeof parsed.refresh_token === "string" &&
+          parsed.refresh_token.length > 0
+        ) {
+          session = parsed;
+        } else {
+          await SecureStore.deleteItemAsync(
+            SESSION_KEY
+          );
+        }
+      } catch {
+        await SecureStore.deleteItemAsync(
+          SESSION_KEY
+        );
+      }
+    }
+
+    return {
+      access: session?.access_token ?? null,
+      refresh: session?.refresh_token ?? null,
+    };
   },
-  async save(t: Pick<Token, "access_token" | "refresh_token">) {
-    accessCache = t.access_token;
-    refreshCache = t.refresh_token;
-    await SecureStore.setItemAsync(ACCESS_KEY, t.access_token);
-    await SecureStore.setItemAsync(REFRESH_KEY, t.refresh_token);
+
+  async save(tokens: Token) {
+    await SecureStore.setItemAsync(
+      SESSION_KEY,
+      JSON.stringify(tokens)
+    );
+
+    session = tokens;
   },
+
   async clear() {
-    accessCache = null;
-    refreshCache = null;
-    await SecureStore.deleteItemAsync(ACCESS_KEY);
-    await SecureStore.deleteItemAsync(REFRESH_KEY);
+    session = null;
+
+    await SecureStore.deleteItemAsync(
+      SESSION_KEY
+    );
+
+    // Remove tokens saved by the previous implementation.
+
+    await SecureStore.deleteItemAsync(
+      "access_token"
+    );
+
+    await SecureStore.deleteItemAsync(
+      "refresh_token"
+    );
   },
-  get access() { return accessCache; },
-  get refresh() { return refreshCache; },
+
+  get access() {
+    return session?.access_token ?? null;
+  },
+
+  get refresh() {
+    return session?.refresh_token ?? null;
+  },
 };
- 
-/** Called when refresh fails (e.g. navigate to Login). */
-export function setSessionExpiredHandler(fn: () => void) {
-  onSessionExpired = fn;
+
+/* ---------- SESSION EXPIRATION ---------- */
+
+export function setSessionExpiredHandler(
+  handler: (() => void) | null
+) {
+  sessionExpiredHandler = handler;
 }
- 
-/* =========================================================
- * CORE REQUEST (auto refresh on 401)
- * ======================================================= */
-interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+async function expireSession() {
+  try {
+    await tokenStore.clear();
+  } finally {
+    sessionExpiredHandler?.();
+  }
+}
+
+/* ---------- REQUEST OPTIONS ---------- */
+
+export interface RequestOptions {
+  method?:
+    | "GET"
+    | "POST"
+    | "PUT"
+    | "PATCH"
+    | "DELETE";
+
   body?: unknown;
   form?: FormData;
-  auth?: boolean;  // attach Authorization header (default true)
-  retry?: boolean; // internal: allow one refresh + retry
+  auth?: boolean;
+  retry?: boolean;
+  signal?: AbortSignal;
 }
- 
+
+/* ---------- TOKEN REFRESH ---------- */
+
 let refreshing: Promise<boolean> | null = null;
- 
-async function refreshTokens(): Promise<boolean> {
-  if (refreshing) return refreshing; // single-flight
+
+export async function refreshTokens(): Promise<boolean> {
+  if (refreshing) {
+    return refreshing;
+  }
+
+  const refreshToken = tokenStore.refresh;
+  const accessToken = tokenStore.access;
+
+  if (!refreshToken) {
+    return false;
+  }
+
   refreshing = (async () => {
-    if (!refreshCache) return false;
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    };
+
+    if (accessToken) {
+      headers.Authorization =
+        `Bearer ${accessToken}`;
+    }
+
+    let response: Response;
+
     try {
-      const res = await fetch(`${API_URL}${ROUTES.account}/refresh`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          // Remove this header once /refresh no longer requires get_current_user
-          ...(accessCache ? { Authorization: `Bearer ${accessCache}` } : {}),
-        },
-        body: JSON.stringify({ refresh_token: refreshCache }),
-      });
-      if (!res.ok) return false;
-      await tokenStore.save((await res.json()) as Token);
-      return true;
+      response = await fetch(
+        `${API_URL}/api/account/refresh`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            refresh_token: refreshToken,
+          }),
+        }
+      );
     } catch {
+      throw new ApiError(
+        0,
+        "Unable to connect to the account service."
+      );
+    }
+
+    // Do not clear the session for temporary server errors.
+
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
       return false;
     }
-  })().finally(() => { refreshing = null; });
+
+    if (!response.ok) {
+      const data = await response
+        .json()
+        .catch(() => null);
+
+      throw new ApiError(
+        response.status,
+        data?.detail ?? data
+      );
+    }
+
+    const tokens =
+      (await response.json()) as Token;
+
+    // Do not restore tokens if the user logged out
+    // while the refresh request was running.
+
+    if (tokenStore.refresh !== refreshToken) {
+      return false;
+    }
+
+    await tokenStore.save(tokens);
+
+    return true;
+  })().finally(() => {
+    refreshing = null;
+  });
+
   return refreshing;
 }
- 
-async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, form, auth = true, retry = true } = opts;
- 
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (auth && accessCache) headers.Authorization = `Bearer ${accessCache}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  // FormData: do NOT set Content-Type; fetch adds the multipart boundary.
- 
-  let res: Response;
+
+/* ---------- SHARED HTTP REQUEST ---------- */
+
+export async function request<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  if (!API_URL.trim()) {
+    throw new ApiError(
+      0,
+      "Account service URL is not configured."
+    );
+  }
+
+  const {
+    method = "GET",
+    body,
+    form,
+    auth = true,
+    retry = true,
+    signal,
+  } = options;
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+
+  const accessToken = tokenStore.access;
+
+  if (auth && accessToken) {
+    headers.Authorization =
+      `Bearer ${accessToken}`;
+  }
+
+  if (body !== undefined && !form) {
+    headers["Content-Type"] =
+      "application/json";
+  }
+
+  let response: Response;
+
   try {
-    res = await fetch(`${API_URL}${path}`, {
-      method,
-      headers,
-      body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
-    });
-  } catch {
-    throw new ApiError(0, "Network error. Check your connection.");
+    response = await fetch(
+      `${API_URL}${path}`,
+      {
+        method,
+        headers,
+        signal,
+
+        body:
+          form ??
+          (body !== undefined
+            ? JSON.stringify(body)
+            : undefined),
+      }
+    );
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
+
+    throw new ApiError(
+      0,
+      "Network error. Please check your connection."
+    );
   }
- 
-  if (res.status === 401 && auth && retry) {
-    if (await refreshTokens()) return request<T>(path, { ...opts, retry: false });
-    await tokenStore.clear();
-    onSessionExpired?.();
-  }
- 
-  if (res.status === 204) return undefined as T;
- 
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
-  return data as T;
-}
- 
-/* =========================================================
- * VALIDATION HELPERS (mirror backend rules)
- * ======================================================= */
-export const normalizeUsername = (v: string) => v.trim().toLowerCase();
-export const normalizePhone = (v: string) => v.replace(/[\s-]/g, "");
- 
-export const validators = {
-  username: (v: string) =>
-    /^[a-z0-9]+(_[a-z0-9]+)?$/.test(v) && v.length >= 3 && v.length <= 20,
-  password: (v: string) => v.length >= 8 && v.length <= 64,
-  phone: (v: string) => /^\+639[0-9]{9}$/.test(v),
-};
- 
-/* =========================================================
- * AUTH SERVICE  (src/account/router.py)
- * ======================================================= */
-export const authService = {
-  register(data: UserRegister) {
-    return request<UserOut>(`${ROUTES.account}/register`, {
-      method: "POST",
-      auth: false,
-      body: {
-        username: normalizeUsername(data.username),
-        password: data.password,
-        phone_number: normalizePhone(data.phone_number),
-      },
-    });
-  },
- 
-  async login(data: UserLogin): Promise<UserOut> {
-    const token = await request<Token>(`${ROUTES.account}/login`, {
-      method: "POST",
-      auth: false,
-      body: { username: normalizeUsername(data.username), password: data.password },
-    });
-    await tokenStore.save(token);
-    return authService.me();
-  },
- 
-  me() {
-    return request<UserOut>(`${ROUTES.account}/me`);
-  },
- 
-  async logout() {
-    const refresh = tokenStore.refresh;
-    try {
-      if (refresh) {
-        await request<void>(`${ROUTES.account}/logout`, {
-          method: "POST",
-          auth: false,
-          body: { refresh_token: refresh },
+
+  /* ---------- Handle Expired Tokens ---------- */
+
+  if (response.status === 401 && auth) {
+    if (retry) {
+      // Another request may already have renewed the token.
+
+      if (
+        tokenStore.access &&
+        tokenStore.access !== accessToken
+      ) {
+        return request<T>(path, {
+          ...options,
+          retry: false,
         });
       }
-    } finally {
-      await tokenStore.clear();
+
+      const refreshed = await refreshTokens();
+
+      if (refreshed) {
+        return request<T>(path, {
+          ...options,
+          retry: false,
+        });
+      }
     }
-  },
- 
-  async logoutAll() {
-    try {
-      await request<void>(`${ROUTES.account}/logout_all`, { method: "POST" });
-    } finally {
-      await tokenStore.clear();
-    }
-  },
- 
-  /** Call on app start: loads stored tokens and returns the user, or null. */
-  async restoreSession(): Promise<UserOut | null> {
-    const { access, refresh } = await tokenStore.load();
-    if (!access && !refresh) return null;
-    try {
-      return await authService.me(); // auto-refreshes on 401
-    } catch {
-      await tokenStore.clear();
-      return null;
-    }
-  },
-};
- 
-/* =========================================================
- * VERIFICATION SERVICE  (src/verification/router.py)
- * ======================================================= */
-const toFormPart = (file: ImageFile, fallbackName: string) =>
-  ({ uri: file.uri, name: file.name ?? fallbackName, type: file.type ?? "image/jpeg" }) as any;
- 
-export const verificationService = {
-  /** Uploads student ID photo + selfie as multipart/form-data. */
-  submitId(idImage: ImageFile, selfie: ImageFile) {
-    const form = new FormData();
-    form.append("id_image", toFormPart(idImage, "id.jpg"));
-    form.append("selfie", toFormPart(selfie, "selfie.jpg"));
-    return request<VerificationOut>(`${ROUTES.verification}/id`, { method: "POST", form });
-  },
- 
-  getStatus() {
-    return request<VerificationStatusOut>(`${ROUTES.verification}/status`);
-  },
-};
- 
+
+    await expireSession();
+
+    throw new ApiError(
+      401,
+      "Your session has expired. Please log in again."
+    );
+  }
+
+  /* ---------- Empty Response ---------- */
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  /* ---------- Parse Response ---------- */
+
+  const data = await response
+    .json()
+    .catch(() => null);
+
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.detail ?? data
+    );
+  }
+
+  return data as T;
+}
