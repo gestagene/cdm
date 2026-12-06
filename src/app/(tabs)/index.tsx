@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +18,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
+
 import {
   router,
   useLocalSearchParams,
@@ -382,6 +384,8 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
+      {/* Header */}
+
       <SafeAreaView
         edges={["top"]}
         style={styles.header}
@@ -412,45 +416,46 @@ export default function HomeScreen() {
 
       {/* Category Filters */}
 
-      <FlatList
-        horizontal
-        style={{ flexGrow: 0 }}
-        data={CATEGORIES}
-        keyExtractor={(item) => item}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={
-          styles.chipRow
-        }
-        renderItem={({ item }) => {
-          const active = item === category;
+      <View style={styles.categorySection}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.categoryScroller}
+          contentContainerStyle={styles.chipRow}
+        >
+          {CATEGORIES.map((item) => {
+            const active = item === category;
 
-          return (
-            <Pressable
-              onPress={() =>
-                setCategory(item)
-              }
-              style={[
-                styles.chip,
-                active && styles.chipActive,
-              ]}
-            >
-              <Text
+            return (
+              <Pressable
+                key={item}
+                onPress={() =>
+                  setCategory(item)
+                }
                 style={[
-                  styles.chipText,
-                  active &&
-                    styles.chipTextActive,
+                  styles.chip,
+                  active && styles.chipActive,
                 ]}
               >
-                {item}
-              </Text>
-            </Pressable>
-          );
-        }}
-      />
+                <Text
+                  style={[
+                    styles.chipText,
+                    active &&
+                      styles.chipTextActive,
+                  ]}
+                >
+                  {item}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Listings Grid */}
 
       <FlatList
+        style={styles.listViewport}
         data={listings}
         keyExtractor={(item) => item.id}
         numColumns={2}
@@ -507,6 +512,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
+  /* ---------- Header ---------- */
+
   header: {
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
@@ -540,15 +547,31 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
 
+  /* ---------- Category Filters ---------- */
+
+  categorySection: {
+    flexShrink: 0,
+    minHeight: 48,
+    backgroundColor: colors.background,
+  },
+
+  categoryScroller: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+
   chipRow: {
     flexDirection: "row",
+    alignItems: "center",
     gap: 4,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    alignItems: "center",
   },
 
   chip: {
+    minHeight: 32,
+    justifyContent: "center",
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderRadius: 16,
@@ -572,6 +595,13 @@ const styles = StyleSheet.create({
     color: colors.textGreenBg,
   },
 
+  /* ---------- Listings Grid ---------- */
+
+  listViewport: {
+    flex: 1,
+    minHeight: 0,
+  },
+
   list: {
     paddingHorizontal: 12,
     paddingBottom: 24,
@@ -586,6 +616,8 @@ const styles = StyleSheet.create({
     flex: 1,
     maxWidth: "49%",
   },
+
+  /* ---------- Loading / Error States ---------- */
 
   stateContainer: {
     alignItems: "center",
@@ -621,6 +653,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
+
+  /* ---------- Pagination Footer ---------- */
 
   footer: {
     alignItems: "center",
