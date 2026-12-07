@@ -1,18 +1,32 @@
+import { File } from "expo-file-system";
+
 import { LISTING_API_URL } from "../constants/api";
+import { ApiError, request as apiRequest } from "./api";
 
 import type {
   APICondition,
   ListingDetails,
   ListingPage,
+  ListingOwner,
 } from "../types/listingApi";
 
 import type { Condition } from "../types/listing";
 
-/* ---------- API Configuration ---------- */
+/* ---------- API CONFIGURATION ---------- */
 
 const PAGE_SIZE = 20;
+const MAX_IMAGES = 5;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const LISTING_UPLOAD_TIMEOUT_MS = 30_000;
 
-/* ---------- Error Handling ---------- */
+const ALLOWED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/heic",
+  "image/heif",
+];
+
+/* ---------- ERROR HANDLING ---------- */
 
 export class ListingAPIError extends Error {
   constructor(
@@ -28,27 +42,41 @@ function getEndpoint(path: string): string {
   const baseUrl = LISTING_API_URL.trim();
 
   if (!baseUrl) {
-    throw new Error(
-      "Listing service URL is not configured."
+    throw new ListingAPIError(
+      "Listing service URL is not configured.",
+      0
     );
   }
 
   return `${baseUrl.replace(/\/+$/, "")}${path}`;
 }
 
-/* ---------- API Request ---------- */
+/* ---------- PUBLIC API REQUEST ---------- */
 
 async function request<T>(
   path: string,
   signal?: AbortSignal
 ): Promise<T> {
-  const response = await fetch(getEndpoint(path), {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
-    signal,
-  });
+  let response: Response;
+
+  try {
+    response = await fetch(getEndpoint(path), {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+      },
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted || error instanceof ListingAPIError) {
+      throw error;
+    }
+
+    throw new ListingAPIError(
+      "Unable to connect to the listing service.",
+      0
+    );
+  }
 
   if (!response.ok) {
     let message = "Unable to retrieve listings.";
@@ -85,7 +113,7 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-/* ---------- Get Active Listings ---------- */
+/* ---------- GET ACTIVE LISTINGS ---------- */
 
 export async function getListings(
   cursor?: string | null,
@@ -100,7 +128,7 @@ export async function getListings(
   return request<ListingPage>(path, signal);
 }
 
-/* ---------- Get Product Details ---------- */
+/* ---------- GET PRODUCT DETAILS ---------- */
 
 export async function getListingDetails(
   id: string,
@@ -112,7 +140,7 @@ export async function getListingDetails(
   );
 }
 
-/* ---------- Display Helpers ---------- */
+/* ---------- DISPLAY HELPERS ---------- */
 
 const CONDITION_LABELS: Record<
   APICondition,
@@ -149,9 +177,12 @@ export function formatPrice(
   });
 }
 
-/* ---------- Create Listing ---------- */
+/* ---------- LISTING INPUT ---------- */
 
-const API_CONDITION_VALUES: Record<Condition, APICondition> = {
+const API_CONDITION_VALUES: Record<
+  Condition,
+  APICondition
+> = {
   New: "new",
   "Like New": "like_new",
   Good: "good",
@@ -164,73 +195,230 @@ export interface NewListingInput {
   description: string;
   category: string;
   condition: Condition;
-  photos: string[]; // local file uris
+  photos: string[];
 }
 
-function postForm(
-  url: string,
-  form: FormData,
-  token: string
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
-    xhr.setRequestHeader("Accept", "application/json");
-    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    xhr.onload = () =>
-      resolve({ status: xhr.status, body: xhr.responseText });
-    xhr.onerror = () => reject(new Error("Network request failed"));
-    xhr.ontimeout = () => reject(new Error("Request timed out"));
-    xhr.timeout = 30000;
-    xhr.send(form);
-  });
-}
+/* ---------- IMAGE VALIDATION ---------- */
 
-export async function createListing(
-  input: NewListingInput,
-  token: string
-): Promise<{ id: string; status: string }> {
-  const form = new FormData();
-  form.append("title", input.title.trim());
-  form.append("price", input.price);
-  form.append("description", input.description.trim());
-  form.append("category", input.category.toLowerCase());
-  form.append("condition", API_CONDITION_VALUES[input.condition]);
+function prepareImage(
+  uri: string,
+  index: number
+): File {
+  const file = new File(uri);
 
-  input.photos.forEach((uri, i) => {
-    const isPng = uri.toLowerCase().endsWith(".png");
-    form.append("images", {
-      uri,
-      name: `photo-${i}.${isPng ? "png" : "jpg"}`,
-      type: isPng ? "image/png" : "image/jpeg",
-    } as any);
-  });
-
-  const { status, body } = await postForm(
-    getEndpoint("/api/listing"),
-    form,
-    token
-  );
-
-  if (status < 200 || status >= 300) {
-    let message = "Unable to post your listing. Please try again.";
-
-    if (status === 401) {
-      message = "Please log in again to post a listing.";
-    } else if (status === 403) {
-      message = "Verify your student ID before posting.";
-    } else if (status === 422) {
-      message = "Some listing details are invalid. Please check the form.";
-    } else if (status >= 500) {
-      message = "The listing server encountered an error. Please try again later.";
-    }
-
-    if (__DEV__) {
-      console.warn(`Listing API: POST /api/listing returned ${status}`, body);
-    }
-
-    throw new ListingAPIError(message, status);
+  if (!file.exists) {
+    throw new ListingAPIError(
+      `Photo ${index + 1} could not be found.`,
+      400
+    );
   }
 
-  return JSON.parse(body) as { id: string; status: string };
+  if (file.size <= 0) {
+    throw new ListingAPIError(
+      `Photo ${index + 1} is empty.`,
+      400
+    );
+  }
+
+  if (file.size > MAX_IMAGE_SIZE) {
+    throw new ListingAPIError(
+      `Photo ${index + 1} exceeds the 5 MB limit.`,
+      413
+    );
+  }
+
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    throw new ListingAPIError(
+      `Photo ${index + 1} has an unsupported image format.`,
+      415
+    );
+  }
+
+  return file;
+}
+
+/* ---------- AUTHENTICATED ERROR HANDLING ---------- */
+
+function handleListingError(error: unknown): never {
+  if (!(error instanceof ApiError)) {
+    throw error;
+  }
+
+  let message = "Unable to complete the listing request.";
+
+  switch (error.status) {
+    case 0:
+      message = error.message;
+      break;
+
+    case 400:
+      message = error.message;
+      break;
+
+    case 401:
+      message =
+        "Your session has expired. Please log in again.";
+      break;
+
+    case 403:
+      message =
+        "You must verify your student ID before posting a listing.";
+      break;
+
+    case 413:
+      message =
+        "One or more images exceed the allowed file size.";
+      break;
+
+    case 415:
+      message =
+        "One or more images use an unsupported format.";
+      break;
+
+    case 422:
+      message =
+        "Some listing details are invalid. Please check the form.";
+      break;
+
+    case 429:
+      message =
+        "Too many requests. Please try again later.";
+      break;
+
+    case 500:
+      message =
+        "The listing server encountered an error.";
+      break;
+
+    case 503:
+      message =
+        "The listing service is temporarily unavailable.";
+      break;
+  }
+
+  if (__DEV__) {
+    console.warn(
+      `Listing API request failed: ${error.status}`
+    );
+  }
+
+  throw new ListingAPIError(
+    message,
+    error.status
+  );
+}
+
+
+/* ---------- CREATE LISTING ---------- */
+
+export async function createListing(
+  input: NewListingInput
+): Promise<ListingOwner> {
+  if (
+    input.photos.length < 1 ||
+    input.photos.length > MAX_IMAGES
+  ) {
+    throw new ListingAPIError(
+      "Upload between 1 and 5 images.",
+      400
+    );
+  }
+
+  const form = new FormData();
+
+  form.append(
+    "title",
+    input.title.trim().replace(/\s+/g, " ")
+  );
+
+  form.append("price", input.price);
+
+  form.append(
+    "description",
+    input.description.trim()
+  );
+
+  form.append(
+    "category",
+    input.category.trim().toLowerCase()
+  );
+
+  form.append(
+    "condition",
+    API_CONDITION_VALUES[input.condition]
+  );
+
+  input.photos.forEach((uri, index) => {
+    form.append(
+      "images",
+      prepareImage(uri, index)
+    );
+  });
+
+  const controller = new AbortController();
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+
+        reject(
+          new ListingAPIError(
+            "The listing request timed out. Check your connection and whether your listing was created before trying again.",
+            0
+          )
+        );
+      }, LISTING_UPLOAD_TIMEOUT_MS);
+    });
+
+    return await Promise.race([
+      apiRequest<ListingOwner>(
+        "/api/listing",
+        {
+          service: "listing",
+          method: "POST",
+          auth: true,
+          form,
+          signal: controller.signal,
+        }
+      ),
+      timeout,
+    ]);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new ListingAPIError(
+        "The listing request timed out. Check your connection and whether your listing was created before trying again.",
+        0
+      );
+    }
+
+    return handleListingError(error);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+
+/* ---------- GET MY LISTINGS ---------- */
+
+export async function getMyListings(
+  signal?: AbortSignal
+): Promise<ListingOwner[]> {
+  try {
+    return await apiRequest<ListingOwner[]>(
+      "/api/listing/my-listings",
+      {
+        service: "listing",
+        method: "GET",
+        auth: true,
+        signal,
+      }
+    );
+  } catch (error) {
+    handleListingError(error);
+  }
 }

@@ -34,3 +34,11 @@ export interface ListingDetails {
   posted_at: string | null;
   images: ListingImage[];
 }
+
+/* ---------- OWNER LISTING RESPONSE ---------- */
+
+export interface ListingOwner extends ListingDetails {
+  status: string;
+  reject_reason: string | null;
+  created_at: string;
+}
