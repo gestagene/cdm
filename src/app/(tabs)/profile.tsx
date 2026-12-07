@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   ActivityIndicator,
@@ -11,11 +16,22 @@ import {
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useRouter,
+} from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors } from "../../constants/theme";
 import { useAuth } from "../../hooks/useAuth";
+
+import {
+  getVerificationStatus,
+} from "../../services/verificationService";
+
+import type {
+  VerificationStatusResponse,
+} from "../../types/verification";
 
 /* ---------- TYPES ---------- */
 
@@ -51,6 +67,97 @@ export default function Profile() {
     useState(false);
 
   const logoutLock = useRef(false);
+
+  /* ---------- STUDENT ID VERIFICATION STATUS ---------- */
+
+const userId = user?.id;
+
+const [verificationState, setVerificationState] =
+  useState<{
+    userId: string;
+    status: VerificationStatusResponse | null;
+    failed: boolean;
+  } | null>(null);
+
+useFocusEffect(
+  useCallback(() => {
+    if (!userId) return;
+
+    const controller = new AbortController();
+
+    void (async () => {
+      await Promise.resolve();
+
+      if (controller.signal.aborted) return;
+
+      setVerificationState({
+        userId,
+        status: null,
+        failed: false,
+      });
+
+      try {
+        const status =
+          await getVerificationStatus(
+            controller.signal
+          );
+
+        if (!controller.signal.aborted) {
+          setVerificationState({
+            userId,
+            status,
+            failed: false,
+          });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setVerificationState({
+            userId,
+            status: null,
+            failed: true,
+          });
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [userId])
+);
+
+const currentVerification =
+  verificationState?.userId === userId
+    ? verificationState
+    : null;
+
+const idStatus = currentVerification?.status;
+
+const idLabel = currentVerification?.failed
+  ? "CHECK STATUS"
+  : !idStatus
+    ? "CHECKING"
+    : idStatus.id_verified
+      ? "VERIFIED"
+      : idStatus.latest_status === "pending"
+        ? "PENDING"
+        : idStatus.attempts_left <= 0
+          ? "LIMIT REACHED"
+          : idStatus.latest_status === "rejected"
+            ? "RETRY"
+            : "ADD";
+
+const idBadgeColor =
+  idLabel === "VERIFIED"
+    ? colors.primary
+    : idLabel === "RETRY"
+      ? colors.error
+      : colors.textMuted;
+
+const idBadgeBackground =
+  idLabel === "VERIFIED"
+    ? "rgba(16, 185, 129, 0.15)"
+    : idLabel === "PENDING"
+      ? "rgba(250, 204, 21, 0.25)"
+      : colors.border;
 
   /* ---------- USER INFORMATION ---------- */
 
@@ -383,13 +490,23 @@ export default function Profile() {
             style={styles.editRow}
             onPress={() => router.push("/verification")}
             accessibilityRole="button"
-            accessibilityLabel="Manage student ID verification"
+            accessibilityLabel={`Student ID verification: ${idLabel}`}
           >
             <Text style={styles.label}>Student ID</Text>
 
-            <View style={[styles.pill, { backgroundColor: colors.border }]}>
-              <Text style={[styles.pillText, { color: colors.primary }]}>
-                VIEW
+            <View
+              style={[
+                styles.pill,
+                { backgroundColor: idBadgeBackground },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pillText,
+                  { color: idBadgeColor },
+                ]}
+              >
+                {idLabel}
               </Text>
             </View>
           </TouchableOpacity>

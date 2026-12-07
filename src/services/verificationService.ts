@@ -1,7 +1,10 @@
-import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 
-import { ACCOUNT_API_URL } from "../constants/api";
+import {
+  ApiError,
+  request,
+  type RequestOptions,
+} from "./api";
 
 import type {
   VerificationImage,
@@ -29,31 +32,6 @@ export class VerificationAPIError extends Error {
     super(message);
     this.name = "VerificationAPIError";
   }
-}
-
-/* ---------- CONNECTION ---------- */
-
-function getEndpoint(path: string): string {
-  if (!ACCOUNT_API_URL.trim()) {
-    throw new Error(
-      "Account service URL is not configured."
-    );
-  }
-
-  return `${ACCOUNT_API_URL.replace(/\/+$/, "")}${path}`;
-}
-
-function getHeaders(accessToken: string) {
-  if (!accessToken.trim()) {
-    throw new Error(
-      "Please log in before submitting verification."
-    );
-  }
-
-  return {
-    Authorization: `Bearer ${accessToken}`,
-    Accept: "application/json",
-  };
 }
 
 /* ---------- IMAGE VALIDATION ---------- */
@@ -117,18 +95,33 @@ function getErrorMessage(status: number): string {
   }
 }
 
+/* ---------- AUTHENTICATED REQUEST ---------- */
+
+async function verificationRequest<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  try {
+    return await request<T>(path, options);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new VerificationAPIError(
+        error.status === 0
+          ? error.message
+          : getErrorMessage(error.status),
+        error.status
+      );
+    }
+
+    throw error;
+  }
+}
+
 /* ---------- SUBMIT VERIFICATION ---------- */
 
 export async function submitVerification(
-  accessToken: string,
   submission: VerificationSubmission
 ): Promise<VerificationResponse> {
-  const url = getEndpoint(
-    "/api/verification/id"
-  );
-
-  const headers = getHeaders(accessToken);
-
   const idFile = prepareImage(
     submission.studentId
   );
@@ -137,50 +130,31 @@ export async function submitVerification(
     submission.selfie
   );
 
-  const formData = new FormData();
+  const form = new FormData();
 
-  formData.append("id_image", idFile);
-  formData.append("selfie", selfieFile);
+  form.append("id_image", idFile);
+  form.append("selfie", selfieFile);
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new VerificationAPIError(
-      getErrorMessage(response.status),
-      response.status
-    );
-  }
-
-  return (await response.json()) as VerificationResponse;
+  return verificationRequest<VerificationResponse>(
+    "/api/verification/id",
+    {
+      method: "POST",
+      form,
+    }
+  );
 }
 
 /* ---------- GET VERIFICATION STATUS ---------- */
 
 export async function getVerificationStatus(
-  accessToken: string
+  signal?: AbortSignal
 ): Promise<VerificationStatusResponse> {
-  const response = await fetch(
-    getEndpoint("/api/verification/status"),
+  return verificationRequest<VerificationStatusResponse>(
+    "/api/verification/status",
     {
-      method: "GET",
-      headers: getHeaders(accessToken),
+      signal,
     }
   );
-
-  if (!response.ok) {
-    throw new VerificationAPIError(
-      getErrorMessage(response.status),
-      response.status
-    );
-  }
-
-  return (
-    await response.json()
-  ) as VerificationStatusResponse;
 }
 
 /* ---------- REJECTION MESSAGES ---------- */

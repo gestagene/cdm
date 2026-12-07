@@ -8,6 +8,7 @@ import {
 import {
   ActivityIndicator,
   AppState,
+  BackHandler,
   Alert,
   Image,
   Linking,
@@ -50,6 +51,10 @@ import {
   deleteVerificationPhoto,
   clearVerificationSession,
 } from "../utils/verificationFiles";
+
+import { useAuth } from "../hooks/useAuth";
+import { getVerificationStatus, submitVerification, getRejectionMessage } from "../services/verificationService";
+import type { VerificationResponse, VerificationStatusResponse } from "../types/verification";
 
 /* ---------- TYPES ---------- */
 
@@ -153,6 +158,82 @@ function VerificationScreen() {
 
   const [selfieFile, setSelfieFile] =
     useState<CapturedFile | null>(null);
+
+  const { refreshUser } = useAuth();
+  const [serverStatus, setServerStatus] = useState<VerificationStatusResponse | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusRetry, setStatusRetry] = useState(0);
+  const [submissionResult, setSubmissionResult] = useState<VerificationResponse | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLock = useRef(false);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const controller = new AbortController();
+    void getVerificationStatus(controller.signal).then((status) => {
+      if (controller.signal.aborted) return;
+      setServerStatus(status);
+      setStatusError(null);
+      if (status.id_verified) void refreshUser().catch(() => {});
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        setStatusError(error instanceof Error ? error.message : "Unable to load verification status.");
+      }
+    });
+    return () => controller.abort();
+  }, [statusRetry, refreshUser]);
+
+  useEffect(() => {
+    if (!isSubmitting) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => subscription.remove();
+  }, [isSubmitting]);
+
+  const retryStatus = () => {
+    setStatusError(null);
+    setServerStatus(null);
+    setStatusRetry((value) => value + 1);
+  };
+
+  const handleSubmit = async () => {
+    if (submitLock.current || !idFile || !selfieFile || submissionResult) return;
+    submitLock.current = true;
+    setIsSubmitting(true);
+    try {
+      const current = await getVerificationStatus();
+      if (!isMounted.current) return;
+      setServerStatus(current);
+      if (current.id_verified || current.latest_status === "pending" || current.attempts_left <= 0) {
+        if (current.id_verified) await refreshUser().catch(() => {});
+        return;
+      }
+      const result = await submitVerification({ studentId: idFile, selfie: selfieFile });
+      if (!isMounted.current) return;
+      setSubmissionResult(result);
+      deleteVerificationPhoto(idFile.uri);
+      deleteVerificationPhoto(selfieFile.uri);
+      setIdFile(null);
+      setSelfieFile(null);
+      try {
+        const updated = await getVerificationStatus();
+        if (isMounted.current) setServerStatus(updated);
+      } catch {
+        if (isMounted.current) setServerStatus(null);
+      }
+      if (result.status === "approved") {
+        try {
+          await refreshUser();
+        } catch {
+          if (isMounted.current) Alert.alert("Verified", "Your ID was approved. Refresh your account details later.");
+        }
+      }
+    } catch (error) {
+      if (isMounted.current) Alert.alert("Verification request", error instanceof Error ? error.message : "Unable to submit verification. Check your status before retrying.");
+    } finally {
+      submitLock.current = false;
+      if (isMounted.current) setIsSubmitting(false);
+    }
+  };
 
   /* ---------- SESSION LIFECYCLE ---------- */
 
@@ -276,6 +357,9 @@ function VerificationScreen() {
         exif: false,
       });
       if (!photo?.uri) throw new Error("No image returned.");
+      if (__DEV__) {
+      console.log("ID IMAGE RESOLUTION:", photo.width, "x", photo.height);
+    }
       originalUri = photo.uri;
       if (!sessionActive()) return;
 
@@ -387,6 +471,9 @@ function VerificationScreen() {
     });
 
     console.log("LIVE SELFIE CAPTURE SUCCESS");
+    if (__DEV__) {
+    console.log("SELFIE IMAGE RESOLUTION:", photo.width, "x", photo.height);
+}
   } catch (error) {
     deleteVerificationPhoto(photo.uri);
     deleteVerificationPhoto(storedUri);
@@ -558,13 +645,6 @@ if (step === "id") {
       setStudentNumber(validation.studentNumber);
       setIdFile(file);
 
-      if (__DEV__) {
-        console.log(
-          "STUDENT ID FILE:",
-          JSON.stringify(file, null, 2)
-        );
-      }
-
       setPreview(null);
     setValidation(null);
     setValidatedUri(null);
@@ -591,25 +671,6 @@ if (step === "id") {
     }
 
     setSelfieFile(file);
-
-    if (__DEV__) {
-      console.log(
-        "SELFIE FILE:",
-        JSON.stringify(file, null, 2)
-      );
-
-      console.log(
-        "VERIFICATION OUTPUT:",
-        JSON.stringify(
-          {
-            studentId: idFile,
-            selfie: file,
-          },
-          null,
-          2
-        )
-      );
-    }
 
     console.log("SELFIE STEP COMPLETED");
     console.log("BOTH IMAGE FILES READY");
@@ -663,6 +724,7 @@ if (step === "id") {
   /* ---------- RESTART VERIFICATION ---------- */
 
   const restartVerification = () => {
+    if (submitLock.current) return;
     if (
       !clearVerificationSession(
         sessionDirectory.current
@@ -678,6 +740,8 @@ if (step === "id") {
 
     sessionDirectory.current = null;
 
+    setSubmissionResult(null);
+    retryStatus();
     setIdFile(null);
     setSelfieFile(null);
     setStudentNumber(null);
@@ -718,7 +782,7 @@ if (step === "id") {
   /* ---------- EXIT VERIFICATION ---------- */
 
   const exitVerification = () => {
-    if (isCapturing || validationLock.current) {
+    if (submitLock.current || isCapturing || validationLock.current) {
       return;
     }
 
@@ -744,7 +808,7 @@ if (step === "id") {
   };
 
   const handleBack = () => {
-    if (isCapturing || validationLock.current) {
+    if (submitLock.current || isCapturing || validationLock.current) {
       return;
     }
 
@@ -792,7 +856,7 @@ if (step === "id") {
       <TouchableOpacity
         style={styles.backButton}
         onPress={handleBack}
-        disabled={isCapturing || isValidating}
+        disabled={isSubmitting || isCapturing || isValidating}
         accessibilityRole="button"
         accessibilityLabel="Go back"
       >
@@ -916,81 +980,84 @@ if (step === "id") {
     );
   }
 
+  /* ---------- SERVER STATUS ---------- */
+
+  if (step !== "complete" && (!serverStatus || statusError ||
+      serverStatus.id_verified || serverStatus.latest_status === "pending" ||
+      serverStatus.attempts_left <= 0)) {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+        <View style={styles.centerContent}>
+          {!serverStatus && !statusError ? (
+            <ActivityIndicator size="large" color={colors.primary} />
+          ) : (
+            <Ionicons name={serverStatus?.id_verified ? "checkmark-circle" : "information-circle-outline"} size={64} color={colors.primary} />
+          )}
+          <Text style={styles.title}>
+            {statusError ? "Unable to load status" : serverStatus?.id_verified ? "Student ID verified" :
+              serverStatus?.latest_status === "pending" ? "Verification pending" :
+              serverStatus ? "Attempt limit reached" : "Checking verification..."}
+          </Text>
+          <Text style={styles.description}>
+            {statusError ?? (serverStatus?.id_verified ? "Your student ID has already been approved." :
+              serverStatus?.latest_status === "pending" ? "Your submission is awaiting a decision." :
+              serverStatus ? "No verification attempts remain. Please try again later." : "Please wait.")}
+          </Text>
+          {(serverStatus || statusError) && (
+            <TouchableOpacity style={styles.primaryButton} onPress={retryStatus}>
+              <Text style={styles.primaryButtonText}>Refresh Status</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   /* ---------- COMPLETION SCREEN ---------- */
 
   if (step === "complete") {
+    const approved = submissionResult?.status === "approved" || serverStatus?.id_verified;
+    const pending = !approved && (submissionResult?.status === "pending" || serverStatus?.latest_status === "pending");
+    const rejected = !approved && !pending && submissionResult?.status === "rejected";
+    const blocked = approved || pending || (serverStatus?.attempts_left ?? 0) <= 0;
+
     return (
       <View style={styles.container}>
         {renderHeader()}
         {renderProgress()}
-
         <View style={styles.centerContent}>
           <View style={styles.successCircle}>
-            <Ionicons
-              name="checkmark"
-              size={90}
-              color={colors.primary}
-            />
+            <Ionicons name={approved ? "checkmark" : rejected ? "close-circle-outline" : "information-circle-outline"}
+              size={90} color={rejected ? colors.error : colors.primary} />
           </View>
-
           <Text style={styles.successTitle}>
-            Thank you!
+            {approved ? "Verification approved!" : pending ? "Verification pending" :
+              rejected ? "Verification rejected" : blocked ? "Check verification status" : "Ready to submit"}
           </Text>
-
           <Text style={styles.description}>
-            Your student ID and selfie have passed
-            the initial photo checks. Your identity
-            has not yet been verified.
+            {approved ? "Your student ID has been verified." :
+              pending ? "Your submission is awaiting a decision." :
+              rejected ? getRejectionMessage(submissionResult?.reject_reason ?? null) :
+              blocked ? "Check your current verification status before proceeding." :
+              "Your student ID and selfie passed the initial photo checks. Submit both to verify your identity."}
           </Text>
-
-          <View style={styles.successDetails}>
-            <View style={styles.successRow}>
-              <Ionicons
-                name="checkmark-circle"
-                size={24}
-                color={colors.primary}
-              />
-
-              <Text style={styles.successText}>
-                Student ID captured
-              </Text>
-            </View>
-
-            <View style={styles.successRow}>
-              <Ionicons
-                name="checkmark-circle"
-                size={24}
-                color={colors.primary}
-              />
-
-              <Text style={styles.successText}>
-                Selfie captured
-              </Text>
-            </View>
-          </View>
-
           <Text style={styles.note}>
-            {idFile && selfieFile
-              ? "Both photos are ready for testing. Temporary photos will be deleted when you leave this screen."
-              : "Image files are unavailable."}
+            {serverStatus ? `Attempts remaining: ${serverStatus.attempts_left}` : "Remaining attempts unavailable."}
           </Text>
-
-          <TouchableOpacity
-            style={styles.primaryButton}
-            onPress={exitVerification}
-          >
-            <Text style={styles.primaryButtonText}>
-              Done
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.secondaryButton}
-            onPress={restartVerification}
-          >
-            <Text style={styles.secondaryButtonText}>
-              Start Again
-            </Text>
+          {!submissionResult && !blocked && idFile && selfieFile && (
+            <TouchableOpacity style={styles.primaryButton} disabled={isSubmitting} onPress={() => { void handleSubmit(); }}>
+              {isSubmitting ? <ActivityIndicator color={colors.textGreenBg} /> :
+                <Text style={styles.primaryButtonText}>Submit Verification</Text>}
+            </TouchableOpacity>
+          )}
+          {!isSubmitting && !approved && !pending && (rejected || !submissionResult) && (
+            <TouchableOpacity style={styles.secondaryButton} onPress={restartVerification}>
+              <Text style={styles.secondaryButtonText}>Start Again</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.secondaryButton} disabled={isSubmitting} onPress={exitVerification}>
+            <Text style={styles.secondaryButtonText}>{submissionResult || blocked ? "Done" : "Cancel"}</Text>
           </TouchableOpacity>
         </View>
       </View>
