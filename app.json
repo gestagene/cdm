@@ -17,14 +17,23 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.gestagene.cdm"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-font",
+      "expo-secure-store",
+      [
+        "@rbayuokt/expo-face-vision",
+        {
+          "cameraPermission": "Allow CDM to access your camera for student verification."
+        }
+      ]
     ],
     "extra": {
       "router": {

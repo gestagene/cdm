@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   Animated,
   Easing,
@@ -19,48 +19,66 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
-  const logoFade = useRef(new Animated.Value(0)).current; // logo appears
-  const grow = useRef(new Animated.Value(0)).current; // green circle fills the screen
-  const logoUp = useRef(new Animated.Value(0)).current; // logo moves away
-  const textFade = useRef(new Animated.Value(0)).current;
-  const textUp = useRef(new Animated.Value(80)).current;
-  const sheetUp = useRef(new Animated.Value(400)).current;
+  /* ---------- ANIMATION VALUES ---------- */
+
+  const [logoFade] = useState(() => new Animated.Value(0));
+  const [grow] = useState(() => new Animated.Value(0));
+  const [logoUp] = useState(() => new Animated.Value(0));
+  const [textFade] = useState(() => new Animated.Value(0));
+  const [textUp] = useState(() => new Animated.Value(80));
+  const [sheetUp] = useState(() => new Animated.Value(400));
+
+  /* ---------- WELCOME ANIMATION ---------- */
 
   useEffect(() => {
-    Animated.sequence([
-      // 1) white screen, logo fades in
+    logoFade.setValue(0);
+    grow.setValue(0);
+    logoUp.setValue(0);
+    textFade.setValue(0);
+    textUp.setValue(80);
+    sheetUp.setValue(400);
+
+    const animation = Animated.sequence([
+      // 1. Logo fades in.
       Animated.timing(logoFade, {
         toValue: 1,
         duration: 600,
         useNativeDriver: true,
       }),
+
       Animated.delay(900),
-      // 2) the logo's green grows from the logo and fills the whole background
+
+      // 2. Green circle fills the screen.
       Animated.timing(grow, {
         toValue: 1,
         duration: 1000,
         easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       }),
+
       Animated.delay(500),
-      // 3) logo moves up, text + buttons slide in up
+
+      // 3. Logo moves up, text and buttons appear.
       Animated.parallel([
         Animated.timing(logoUp, {
           toValue: 1,
           duration: 600,
           useNativeDriver: true,
         }),
+
         Animated.timing(textFade, {
           toValue: 1,
           duration: 600,
           useNativeDriver: true,
         }),
+
         Animated.timing(textUp, {
           toValue: 0,
           duration: 600,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
+
         Animated.timing(sheetUp, {
           toValue: 0,
           duration: 700,
@@ -68,16 +86,34 @@ export default function Welcome() {
           useNativeDriver: true,
         }),
       ]),
-    ]).start();
-  }, []);
+    ]);
+
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
+  }, [
+    logoFade,
+    grow,
+    logoUp,
+    textFade,
+    textUp,
+    sheetUp,
+  ]);
+
+  /* ---------- SCREEN DIMENSIONS ---------- */
 
   const logoSize = 150;
-  // how much the circle must grow to reach the farthest corner of the screen
-  const maxScale = (Math.hypot(width, height) / logoSize) * 1.05;
+
+  const maxScale =
+    (Math.hypot(width, height) / logoSize) * 1.05;
+
+  /* ---------- RENDER ---------- */
 
   return (
     <View style={styles.container}>
-      {/* green circle: starts as big as the logo, then grows over the whole screen */}
+      {/* Expanding green circle */}
       <Animated.View
         pointerEvents="none"
         style={{
@@ -100,7 +136,7 @@ export default function Welcome() {
         }}
       />
 
-      {/* same logo the whole time */}
+      {/* Animated logo */}
       <Animated.Image
         source={logo}
         resizeMode="contain"
@@ -112,7 +148,10 @@ export default function Welcome() {
           left: width / 2 - logoSize / 2,
           opacity: Animated.multiply(
             logoFade,
-            logoUp.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+            logoUp.interpolate({
+              inputRange: [0, 1],
+              outputRange: [1, 0],
+            }),
           ),
           transform: [
             {
@@ -131,6 +170,7 @@ export default function Welcome() {
         }}
       />
 
+      {/* Welcome text */}
       <Animated.View
         style={[
           styles.hero,
@@ -141,12 +181,16 @@ export default function Welcome() {
           },
         ]}
       >
-        <Text style={styles.headline}>{"Click.\nDiscover.\nMake deals"}</Text>
+        <Text style={styles.headline}>
+          {"Click.\nDiscover.\nMake deals"}
+        </Text>
+
         <Text style={styles.tagline}>
           All in one platform designed for CDMians.
         </Text>
       </Animated.View>
 
+      {/* Authentication buttons */}
       <Animated.View
         style={[
           styles.sheet,
@@ -161,14 +205,18 @@ export default function Welcome() {
           style={styles.signUpButton}
           onPress={() => router.push("/signup")}
         >
-          <Text style={styles.signUpText}>Sign Up</Text>
+          <Text style={styles.signUpText}>
+            Sign Up
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.loginLink}
           onPress={() => router.push("/login")}
         >
-          <Text style={styles.loginText}>Log In</Text>
+          <Text style={styles.loginText}>
+            Log In
+          </Text>
         </TouchableOpacity>
 
         <Text style={styles.terms}>
@@ -179,9 +227,19 @@ export default function Welcome() {
   );
 }
 
+/* ---------- STYLES ---------- */
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  hero: { flex: 1, paddingHorizontal: 24 },
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+
+  hero: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+
   headline: {
     color: "#ffffff",
     fontSize: 46,
@@ -190,6 +248,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 20,
     letterSpacing: -0.5,
   },
+
   tagline: {
     color: "#E6FFF1",
     fontSize: 21,
@@ -199,6 +258,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     marginTop: 70,
   },
+
   sheet: {
     backgroundColor: colors.background,
     borderTopLeftRadius: 36,
@@ -206,6 +266,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 32,
   },
+
   signUpButton: {
     height: 50,
     flexDirection: "row",
@@ -214,9 +275,27 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderRadius: 999,
   },
-  signUpIcon: { marginRight: 10 },
-  signUpText: { color: colors.textGreenBg, fontSize: 16, fontWeight: "700" },
-  loginLink: { alignItems: "center", paddingVertical: 24 },
-  loginText: { color: colors.primary, fontSize: 16, fontWeight: "700" },
-  terms: { textAlign: "center", fontSize: 11, color: colors.textMuted },
+
+  signUpText: {
+    color: colors.textGreenBg,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  loginLink: {
+    alignItems: "center",
+    paddingVertical: 24,
+  },
+
+  loginText: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  terms: {
+    textAlign: "center",
+    fontSize: 11,
+    color: colors.textMuted,
+  },
 });
