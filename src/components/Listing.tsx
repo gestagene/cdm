@@ -1,9 +1,29 @@
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import { useState } from "react";
+
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  Image,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import type { Listing } from "@/types/listing";
 import { colors } from "../constants/theme";
 
+/* ---------- Props ---------- */
+
 interface ListedItemProps {
-  listing: Listing;
+  listing: Pick<
+    Listing,
+    "id" | "title" | "price" | "condition"
+  > & {
+    category: string;
+  };
+
+  coverUrl?: string | null;
   onClick: () => void;
 }
 
@@ -17,44 +37,95 @@ const CONDITION_COLORS: Record<
     bg: "#D9F7E2",
     fg: "#0B5A2B",
   },
+
   "Like New": {
     bg: "#D9F7E2",
     fg: "#0B5A2B",
   },
+
   Good: {
     bg: "#D9F7E2",
     fg: "#2E7D4F",
   },
+
   Fair: {
     bg: "#FFEFB8",
     fg: "#8A6A00",
   },
 };
 
-export default function ListedItem({ listing, onClick }: ListedItemProps) {
-  const badge = CONDITION_COLORS[listing.condition];
+/* ---------- Product Card ---------- */
+
+export default function ListedItem({
+  listing,
+  coverUrl,
+  onClick,
+}: ListedItemProps) {
+  const [failedUrl, setFailedUrl] =
+    useState<string | null>(null);
+
+  const badge =
+    CONDITION_COLORS[listing.condition];
+
+  const showImage =
+    Boolean(coverUrl) && failedUrl !== coverUrl;
 
   return (
-    <Pressable style={styles.card} onPress={onClick}>
-      {/* Image Placeholder */}
-      <View style={styles.imagePlaceholder} />
+    <Pressable
+      style={styles.card}
+      onPress={onClick}
+      accessibilityRole="button"
+      accessibilityLabel={`View ${listing.title}`}
+    >
+      <View style={styles.imagePlaceholder}>
+        {showImage && coverUrl ? (
+          <Image
+            source={{ uri: coverUrl }}
+            style={styles.image}
+            resizeMode="cover"
+            onError={() => setFailedUrl(coverUrl)}
+          />
+        ) : (
+          <Ionicons
+            name="image-outline"
+            size={30}
+            color={colors.textMuted}
+          />
+        )}
+      </View>
 
-      {/* Product Information */}
       <View style={styles.cardBody}>
-        <Text style={styles.price}>₱ {listing.price}</Text>
+        <Text style={styles.price}>
+          {"\u20B1"}{" "}
+          {listing.price.toLocaleString("en-PH")}
+        </Text>
 
-        <Text style={styles.title} numberOfLines={1}>
+        <Text
+          style={styles.title}
+          numberOfLines={1}
+        >
           {listing.title}
         </Text>
 
-        {/* Condition */}
-        <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-          <Text style={[styles.badgeText, { color: badge.fg }]}>
+        <View
+          style={[
+            styles.badge,
+            { backgroundColor: badge.bg },
+          ]}
+        >
+          <Text
+            style={[
+              styles.badgeText,
+              { color: badge.fg },
+            ]}
+          >
             {listing.condition}
           </Text>
         </View>
 
-        <Text style={styles.category}>{listing.category}</Text>
+        <Text style={styles.category}>
+          {listing.category}
+        </Text>
       </View>
     </Pressable>
   );
@@ -74,6 +145,13 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 100,
     backgroundColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  image: {
+    width: "100%",
+    height: "100%",
   },
 
   cardBody: {

@@ -27,6 +27,7 @@
       "expo-router",
       "expo-status-bar",
       "expo-font",
+      "expo-secure-store",
       [
         "@rbayuokt/expo-face-vision",
         {
