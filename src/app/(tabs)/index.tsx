@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
 import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import {
+  ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,53 +18,26 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+
+import {
+  router,
+  useLocalSearchParams,
+} from "expo-router";
+
 import { colors } from "../../constants/theme";
-import type { Listing, Category } from "@/types/listing";
+
+import type { Category } from "@/types/listing";
+import type { ListingSummary } from "@/types/listingApi";
+
 import ListedItem from "@/components/Listing";
 
-/* ---------- Constants ---------- */
+import {
+  getListings,
+  formatCategory,
+  formatCondition,
+} from "@/services/listingService";
 
-/* ---------- Mock Data ---------- */
-
-const MOCK_LISTINGS: Listing[] = [
-  {
-    id: "1",
-    title: "PE Uniform, Size M",
-    description: "Pre-loved PE uniform in good condition.",
-    price: 1071,
-    condition: "Good",
-    category: "Uniforms",
-    status: "Available",
-  },
-  {
-    id: "2",
-    title: "Book of Building",
-    description: "Secondhand educational reference book.",
-    price: 350,
-    condition: "Fair",
-    category: "Books",
-    status: "Available",
-  },
-  {
-    id: "3",
-    title: "Scientific Calculator",
-    description: "Scientific calculator, almost brand new.",
-    price: 6700,
-    condition: "Like New",
-    category: "Electronics",
-    status: "Available",
-  },
-  {
-    id: "4",
-    title: "NSTP Shirt, Size XXL",
-    description: "NSTP shirt in good wearable condition.",
-    price: 67,
-    condition: "Good",
-    category: "Uniforms",
-    status: "Available",
-  },
-];
+/* ---------- Categories ---------- */
 
 const CATEGORIES: Category[] = [
   "All",
@@ -70,37 +50,182 @@ const CATEGORIES: Category[] = [
   "Essentials",
   "Others",
 ];
-/* ---------- Screen ---------- */
+
+/* ---------- Request Types ---------- */
+
+type RequestMode =
+  | "initial"
+  | "refresh"
+  | "more";
+
+interface PageRequest {
+  cursor: string | null;
+  mode: RequestMode;
+  sequence: number;
+}
+
+/* ---------- Home Screen ---------- */
 
 export default function HomeScreen() {
-  const { search: searchParam } = useLocalSearchParams<{
-    search?: string;
-  }>();
+  const { search: searchParam } =
+    useLocalSearchParams<{
+      search?: string;
+    }>();
 
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<"All" | Category>("All");
+  const [search, setSearch] = useState(
+    typeof searchParam === "string"
+      ? searchParam
+      : ""
+  );
 
-  /* ---------- Receive Search From Item Screen ---------- */
+  const [category, setCategory] =
+    useState<Category>("All");
 
-  useEffect(() => {
+  const [
+    previousSearchParam,
+    setPreviousSearchParam,
+  ] = useState(searchParam);
+
+  /* ---------- API State ---------- */
+
+  const [items, setItems] = useState<
+    ListingSummary[]
+  >([]);
+
+  const [nextCursor, setNextCursor] =
+    useState<string | null>(null);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
+  const [request, setRequest] =
+    useState<PageRequest>({
+      cursor: null,
+      mode: "initial",
+      sequence: 0,
+    });
+
+  /* ---------- Receive Search ---------- */
+
+  if (searchParam !== previousSearchParam) {
+    setPreviousSearchParam(searchParam);
+
     if (typeof searchParam === "string") {
       setSearch(searchParam);
       setCategory("All");
     }
-  }, [searchParam]);
+  }
+
+  /* ---------- Fetch Listings ---------- */
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadListings() {
+      try {
+        const result = await getListings(
+          request.cursor,
+          controller.signal
+        );
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setItems((current) => {
+          if (request.mode !== "more") {
+            return result.items;
+          }
+
+          const merged = new Map(
+            current.map((item) => [
+              item.id,
+              item,
+            ])
+          );
+
+          for (const item of result.items) {
+            merged.set(item.id, item);
+          }
+
+          return Array.from(merged.values());
+        });
+
+        setNextCursor(result.next_cursor);
+        setError(null);
+      } catch (err) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load listings."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadListings();
+
+    return () => controller.abort();
+  }, [request]);
+
+  /* ---------- Load / Refresh / Retry ---------- */
+
+  const requestPage = (
+    mode: RequestMode,
+    cursor: string | null = null
+  ) => {
+    if (loading) {
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    setRequest((current) => ({
+      cursor,
+      mode,
+      sequence: current.sequence + 1,
+    }));
+  };
+
+  const refreshListings = () => {
+    requestPage("refresh");
+  };
+
+  const loadMore = () => {
+    if (!nextCursor || loading) {
+      return;
+    }
+
+    requestPage("more", nextCursor);
+  };
+
+  const retry = () => {
+    requestPage(
+      request.mode,
+      request.cursor
+    );
+  };
 
   /* ---------- Navigation ---------- */
 
-  const navigateToItem = (item: Listing) => {
+  const navigateToItem = (
+    item: ListingSummary
+  ) => {
     router.push({
       pathname: "/item",
       params: {
         id: item.id,
-        title: item.title,
-        description: item.description,
-        price: String(item.price),
-        condition: item.condition,
-        category: item.category,
       },
     });
   };
@@ -108,19 +233,150 @@ export default function HomeScreen() {
   /* ---------- Dynamic Filtering ---------- */
 
   const listings = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = search
+      .trim()
+      .toLowerCase();
 
-    return MOCK_LISTINGS.filter((item) => {
-      const matchesCategory = category === "All" || item.category === category;
+    return items.filter((item) => {
+      const matchesCategory =
+        category === "All" ||
+        item.category.toLowerCase() ===
+          category.toLowerCase();
 
       const matchesSearch =
-        item.title.toLowerCase().includes(query) ||
-        item.description.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query);
+        item.title
+          .toLowerCase()
+          .includes(query) ||
+        formatCategory(item.category)
+          .toLowerCase()
+          .includes(query);
 
-      return matchesCategory && matchesSearch;
+      return (
+        matchesCategory && matchesSearch
+      );
     });
-  }, [search, category]);
+  }, [items, search, category]);
+
+  /* ---------- Loading / Empty State ---------- */
+
+  const renderEmpty = () => {
+    if (loading && items.length === 0) {
+      return (
+        <View style={styles.stateContainer}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
+          />
+
+          <Text style={styles.stateText}>
+            Loading listings...
+          </Text>
+        </View>
+      );
+    }
+
+    if (error && items.length === 0) {
+      return (
+        <View style={styles.stateContainer}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={44}
+            color={colors.textMuted}
+          />
+
+          <Text style={styles.stateTitle}>
+            Unable to load listings
+          </Text>
+
+          <Text style={styles.stateText}>
+            {error}
+          </Text>
+
+          <Pressable
+            style={styles.retryButton}
+            onPress={retry}
+          >
+            <Text style={styles.retryText}>
+              Try Again
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.stateContainer}>
+        <Ionicons
+          name="search-outline"
+          size={40}
+          color={colors.textMuted}
+        />
+
+        <Text style={styles.stateTitle}>
+          No listings found.
+        </Text>
+
+        <Text style={styles.stateText}>
+          {nextCursor
+            ? "Load more listings to find additional products."
+            : "Try another search or category."}
+        </Text>
+      </View>
+    );
+  };
+
+  /* ---------- Pagination Footer ---------- */
+
+  const renderFooter = () => {
+    if (
+      loading &&
+      request.mode === "more"
+    ) {
+      return (
+        <ActivityIndicator
+          style={styles.footer}
+          color={colors.primary}
+        />
+      );
+    }
+
+    if (error && items.length > 0) {
+      return (
+        <View style={styles.footer}>
+          <Text style={styles.stateText}>
+            {error}
+          </Text>
+
+          <Pressable
+            onPress={retry}
+            style={styles.retryButton}
+          >
+            <Text style={styles.retryText}>
+              Retry
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (nextCursor) {
+      return (
+        <View style={styles.footer}>
+          <Pressable
+            onPress={loadMore}
+            disabled={loading}
+            style={styles.loadMoreButton}
+          >
+            <Text style={styles.loadMoreText}>
+              Load More
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return null;
+  };
 
   /* ---------- UI ---------- */
 
@@ -128,16 +384,29 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      <SafeAreaView edges={["top"]} style={styles.header}>
-        <Text style={styles.headerTitle}>Colegio De Marketplace</Text>
+      {/* Header */}
+
+      <SafeAreaView
+        edges={["top"]}
+        style={styles.header}
+      >
+        <Text style={styles.headerTitle}>
+          Colegio De Marketplace
+        </Text>
 
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={20} color={colors.text} />
+          <Ionicons
+            name="search-outline"
+            size={20}
+            color={colors.text}
+          />
 
           <TextInput
             style={styles.searchInput}
             placeholder="Search NSTP Uniform..."
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={
+              colors.textMuted
+            }
             value={search}
             onChangeText={setSearch}
             returnKeyType="search"
@@ -147,44 +416,89 @@ export default function HomeScreen() {
 
       {/* Category Filters */}
 
-      <FlatList
-        horizontal
-        style={{ flexGrow: 0 }}
-        data={CATEGORIES}
-        keyExtractor={(item) => item}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipRow}
-        renderItem={({ item }) => {
-          const active = item === category;
+      <View style={styles.categorySection}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.categoryScroller}
+          contentContainerStyle={styles.chipRow}
+        >
+          {CATEGORIES.map((item) => {
+            const active = item === category;
 
-          return (
-            <Pressable
-              onPress={() => setCategory(item)}
-              style={[styles.chip, active && styles.chipActive]}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {item}
-              </Text>
-            </Pressable>
-          );
-        }}
-      />
+            return (
+              <Pressable
+                key={item}
+                onPress={() =>
+                  setCategory(item)
+                }
+                style={[
+                  styles.chip,
+                  active && styles.chipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    active &&
+                      styles.chipTextActive,
+                  ]}
+                >
+                  {item}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Listings Grid */}
 
       <FlatList
+        style={styles.listViewport}
         data={listings}
         keyExtractor={(item) => item.id}
         numColumns={2}
         columnWrapperStyle={styles.row}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <ListedItem listing={item} onClick={() => navigateToItem(item)} />
-        )}
-        ListEmptyComponent={
-          <Text style={styles.empty}>No listings found.</Text>
+        refreshing={
+          loading &&
+          request.mode === "refresh"
         }
+        onRefresh={refreshListings}
+        onEndReached={() => {
+          if (
+            !error &&
+            listings.length > 0
+          ) {
+            loadMore();
+          }
+        }}
+        onEndReachedThreshold={0.5}
+        renderItem={({ item }) => (
+          <View style={styles.gridItem}>
+            <ListedItem
+              listing={{
+                id: item.id,
+                title: item.title,
+                price: Number(item.price),
+                condition: formatCondition(
+                  item.condition
+                ),
+                category: formatCategory(
+                  item.category
+                ),
+              }}
+              coverUrl={item.cover_url}
+              onClick={() =>
+                navigateToItem(item)
+              }
+            />
+          </View>
+        )}
+        ListEmptyComponent={renderEmpty}
+        ListFooterComponent={renderFooter}
       />
     </View>
   );
@@ -197,6 +511,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+
+  /* ---------- Header ---------- */
 
   header: {
     backgroundColor: colors.primary,
@@ -231,15 +547,31 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
 
+  /* ---------- Category Filters ---------- */
+
+  categorySection: {
+    flexShrink: 0,
+    minHeight: 48,
+    backgroundColor: colors.background,
+  },
+
+  categoryScroller: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+
   chipRow: {
     flexDirection: "row",
+    alignItems: "center",
     gap: 4,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    alignItems: "center",
   },
 
   chip: {
+    minHeight: 32,
+    justifyContent: "center",
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderRadius: 16,
@@ -263,6 +595,13 @@ const styles = StyleSheet.create({
     color: colors.textGreenBg,
   },
 
+  /* ---------- Listings Grid ---------- */
+
+  listViewport: {
+    flex: 1,
+    minHeight: 0,
+  },
+
   list: {
     paddingHorizontal: 12,
     paddingBottom: 24,
@@ -273,9 +612,67 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
-  empty: {
+  gridItem: {
+    flex: 1,
+    maxWidth: "49%",
+  },
+
+  /* ---------- Loading / Error States ---------- */
+
+  stateContainer: {
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 50,
+    gap: 12,
+  },
+
+  stateTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.text,
     textAlign: "center",
-    marginTop: 40,
+  },
+
+  stateText: {
+    fontSize: 13,
     color: colors.textMuted,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+
+  retryButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+
+  retryText: {
+    color: colors.textGreenBg,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  /* ---------- Pagination Footer ---------- */
+
+  footer: {
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 16,
+  },
+
+  loadMoreButton: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+  },
+
+  loadMoreText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: "600",
   },
 });
