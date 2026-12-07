@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import ChatProductCard from '../../components/ChatProductCard';
 
 // Same colors as the team's theme file.
 // If you want to use the team's file instead, delete this block and add:
@@ -52,7 +53,7 @@ const CATEGORIES = ['PE Shirt', 'NSTP Shirt', 'School Pants', 'PE Pants'] as con
 type Category = (typeof CATEGORIES)[number];
 
 type Product = {
-  category: Category; // used by the category filter
+  category: string;   // used by the category filter
   title: string;      // "PE Shirt, Size M"
   price: number;      // 1071
   condition: string;  // "Used - Good"
@@ -63,7 +64,7 @@ type Conversation = {
   id: string;
   name: string;       // the person you are chatting with
   course: string;     // "BSIT"
-  product?: Product;  // the item they are asking about / ordering
+  product?: Product;  // the item they are asking about / ordering (sample)
   messages: Message[];
 };
 
@@ -77,10 +78,6 @@ const lastMessage = (c: Conversation): Message | undefined =>
 // A conversation is "unread" if the OTHER person sent a message you haven't read
 const hasUnread = (c: Conversation): boolean =>
   c.messages.some((m) => m.unread && m.sender !== CURRENT_USER);
-
-function formatPrice(n: number): string {
-  return '₱' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
 
 // "10:45 AM"
 function formatTime(iso: string): string {
@@ -225,29 +222,6 @@ function MessageBubble({ message }: { message: Message }) {
         </Text>
       </View>
       <Text style={bubble.time}>{formatTime(message.date)}</Text>
-    </View>
-  );
-}
-
-// ---- ProductCard: the item they are ordering ------------------------
-// Usage: <ProductCard product={conversation.product} />
-function ProductCard({ product }: { product: Product }) {
-  return (
-    <View style={card.card}>
-      {product.image ? (
-        <Image source={{ uri: product.image }} style={card.image} />
-      ) : (
-        <View style={[card.image, card.imagePlaceholder]} />
-      )}
-      <View style={card.info}>
-        <Text style={card.price}>{formatPrice(product.price)}</Text>
-        <Text style={card.title} numberOfLines={1}>
-          {product.title}
-        </Text>
-        <View style={card.badge}>
-          <Text style={card.badgeText}>{product.condition}</Text>
-        </View>
-      </View>
     </View>
   );
 }
@@ -455,6 +429,8 @@ function ChatScreen({
   const [draft, setDraft] = useState('');
   const listRef = useRef<FlatList<ChatItem>>(null);
 
+  const product = conversation.product;
+
   // Put a "Today" / "Yesterday" divider whenever the day changes
   const items = useMemo<ChatItem[]>(() => {
     const out: ChatItem[] = [];
@@ -496,7 +472,18 @@ function ChatScreen({
       </View>
 
       {/* What they are ordering */}
-      {conversation.product && <ProductCard product={conversation.product} />}
+      {product && (
+        <ChatProductCard
+          listing={{
+            id: conversation.id,
+            title: product.title,
+            price: product.price,
+            category: product.category,
+            condition: product.condition,
+            cover_url: product.image ?? null,
+          }}
+        />
+      )}
 
       <KeyboardAvoidingView
         style={chat.body}
@@ -608,33 +595,6 @@ const bubble = StyleSheet.create({
   textMine: { color: colors.textGreenBg },
   textTheirs: { color: colors.text },
   time: { fontSize: 10, color: colors.textMuted, marginTop: 3, marginHorizontal: 4 },
-});
-
-// ProductCard
-const card = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  image: { width: 64, height: 64, borderRadius: 8 },
-  imagePlaceholder: { backgroundColor: '#B5B5B5' },
-  info: { flex: 1, marginLeft: 12 },
-  price: { fontSize: 16, fontWeight: '700', color: colors.text },
-  title: { fontSize: 13, fontWeight: '700', color: colors.text, marginTop: 2 },
-  badge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#DDF5E6',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
-    marginTop: 6,
-  },
-  badgeText: { fontSize: 11, color: colors.primary, letterSpacing: 0.5 },
 });
 
 // ConversationItem
