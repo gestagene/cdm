@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-
+import PhoneInput from "react-phone-number-input/react-native-input";
 import {
   ActivityIndicator,
   Alert,
@@ -40,37 +40,28 @@ export default function SignUp() {
 
   /* ---------- FORM STATE ---------- */
 
-  const [hidePassword, setHidePassword] =
-    useState(true);
+  const [hidePassword, setHidePassword] = useState(true);
 
-  const [hideConfirm, setHideConfirm] =
-    useState(true);
+  const [hideConfirm, setHideConfirm] = useState(true);
 
-  const [form, setForm] =
-    useState<RegisterForm>({
-      username: "",
-      password: "",
-      confirm_password: "",
-      phone_number: "",
-    });
+  const [form, setForm] = useState<RegisterForm>({
+    username: "",
+    password: "",
+    confirm_password: "",
+    phone_number: "",
+  });
 
-  const [isLoading, setIsLoading] =
-    useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [errors, setErrors] =
-    useState<AuthValidationErrors>({});
+  const [errors, setErrors] = useState<AuthValidationErrors>({});
 
-  const [serverError, setServerError] =
-    useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const submitLock = useRef(false);
 
   /* ---------- INPUT HANDLER ---------- */
 
-  const updateField = (
-    field: keyof RegisterForm,
-    value: string
-  ) => {
+  const updateField = (field: keyof RegisterForm, value: string) => {
     setForm((current) => ({
       ...current,
       [field]: value,
@@ -100,16 +91,11 @@ export default function SignUp() {
 
     setServerError(null);
 
-    const validationErrors =
-      validateRegistration(form);
+    const validationErrors = validateRegistration(form);
 
     setErrors(validationErrors);
 
-    if (
-      hasValidationErrors(
-        validationErrors
-      )
-    ) {
+    if (hasValidationErrors(validationErrors)) {
       return;
     }
 
@@ -138,15 +124,13 @@ export default function SignUp() {
         ],
         {
           cancelable: false,
-        }
+        },
       );
     } catch (error) {
       if (error instanceof ApiError) {
         setServerError(error.message);
       } else {
-        setServerError(
-          "Something went wrong. Please try again."
-        );
+        setServerError("Something went wrong. Please try again.");
       }
     } finally {
       submitLock.current = false;
@@ -159,11 +143,7 @@ export default function SignUp() {
   return (
     <KeyboardAvoidingView
       style={styles.flex}
-      behavior={
-        Platform.OS === "ios"
-          ? "padding"
-          : undefined
-      }
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Header */}
 
@@ -175,9 +155,7 @@ export default function SignUp() {
           },
         ]}
       >
-        <Text style={styles.headerText}>
-          Getting Started
-        </Text>
+        <Text style={styles.headerText}>Getting Started</Text>
       </View>
 
       <ScrollView
@@ -185,13 +163,9 @@ export default function SignUp() {
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.title}>
-          Something good starts here.
-        </Text>
+        <Text style={styles.title}>Something good starts here.</Text>
 
-        <Text style={styles.subtitle}>
-          Click, Discover, Make Deals!
-        </Text>
+        <Text style={styles.subtitle}>Click, Discover, Make Deals!</Text>
 
         <View style={styles.card}>
           {/* Username */}
@@ -200,21 +174,10 @@ export default function SignUp() {
             <View style={styles.inputWrapper}>
               <TextInput
                 value={form.username}
-                onChangeText={(value) =>
-                  updateField(
-                    "username",
-                    value
-                  )
-                }
-                style={[
-                  styles.input,
-                  errors.username &&
-                    styles.inputError,
-                ]}
+                onChangeText={(value) => updateField("username", value)}
+                style={[styles.input, errors.username && styles.inputError]}
                 placeholder="Username"
-                placeholderTextColor={
-                  colors.textMuted
-                }
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="username"
@@ -223,9 +186,7 @@ export default function SignUp() {
             </View>
 
             {errors.username && (
-              <Text style={styles.errorText}>
-                {errors.username}
-              </Text>
+              <Text style={styles.errorText}>{errors.username}</Text>
             )}
           </View>
 
@@ -235,21 +196,10 @@ export default function SignUp() {
             <View style={styles.inputWrapper}>
               <TextInput
                 value={form.password}
-                onChangeText={(value) =>
-                  updateField(
-                    "password",
-                    value
-                  )
-                }
-                style={[
-                  styles.input,
-                  errors.password &&
-                    styles.inputError,
-                ]}
+                onChangeText={(value) => updateField("password", value)}
+                style={[styles.input, errors.password && styles.inputError]}
                 placeholder="Password"
-                placeholderTextColor={
-                  colors.textMuted
-                }
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="new-password"
@@ -259,11 +209,7 @@ export default function SignUp() {
 
               <TouchableOpacity
                 style={styles.eye}
-                onPress={() =>
-                  setHidePassword(
-                    (current) => !current
-                  )
-                }
+                onPress={() => setHidePassword((current) => !current)}
                 disabled={isLoading}
                 hitSlop={{
                   top: 10,
@@ -273,25 +219,15 @@ export default function SignUp() {
                 }}
               >
                 <Ionicons
-                  name={
-                    hidePassword
-                      ? "eye-off-outline"
-                      : "eye-outline"
-                  }
+                  name={hidePassword ? "eye-off-outline" : "eye-outline"}
                   size={22}
-                  color={
-                    isLoading
-                      ? colors.border
-                      : colors.textMuted
-                  }
+                  color={isLoading ? colors.border : colors.textMuted}
                 />
               </TouchableOpacity>
             </View>
 
             {errors.password && (
-              <Text style={styles.errorText}>
-                {errors.password}
-              </Text>
+              <Text style={styles.errorText}>{errors.password}</Text>
             )}
           </View>
 
@@ -301,21 +237,13 @@ export default function SignUp() {
             <View style={styles.inputWrapper}>
               <TextInput
                 value={form.confirm_password}
-                onChangeText={(value) =>
-                  updateField(
-                    "confirm_password",
-                    value
-                  )
-                }
+                onChangeText={(value) => updateField("confirm_password", value)}
                 style={[
                   styles.input,
-                  errors.confirm_password &&
-                    styles.inputError,
+                  errors.confirm_password && styles.inputError,
                 ]}
                 placeholder="Confirm Password"
-                placeholderTextColor={
-                  colors.textMuted
-                }
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 secureTextEntry={hideConfirm}
@@ -324,11 +252,7 @@ export default function SignUp() {
 
               <TouchableOpacity
                 style={styles.eye}
-                onPress={() =>
-                  setHideConfirm(
-                    (current) => !current
-                  )
-                }
+                onPress={() => setHideConfirm((current) => !current)}
                 disabled={isLoading}
                 hitSlop={{
                   top: 10,
@@ -338,86 +262,50 @@ export default function SignUp() {
                 }}
               >
                 <Ionicons
-                  name={
-                    hideConfirm
-                      ? "eye-off-outline"
-                      : "eye-outline"
-                  }
+                  name={hideConfirm ? "eye-off-outline" : "eye-outline"}
                   size={22}
-                  color={
-                    isLoading
-                      ? colors.border
-                      : colors.textMuted
-                  }
+                  color={isLoading ? colors.border : colors.textMuted}
                 />
               </TouchableOpacity>
             </View>
 
             {errors.confirm_password && (
-              <Text style={styles.errorText}>
-                {errors.confirm_password}
-              </Text>
+              <Text style={styles.errorText}>{errors.confirm_password}</Text>
             )}
           </View>
 
           {/* Contact Number */}
 
           <View style={styles.field}>
-            <View style={styles.inputWrapper}>
-              <TextInput
-                value={form.phone_number}
-                onChangeText={(value) =>
-                  updateField(
-                    "phone_number",
-                    value
-                  )
-                }
-                style={[
-                  styles.input,
-                  errors.phone_number &&
-                    styles.inputError,
-                ]}
-                placeholder="+639XXXXXXXXX"
-                placeholderTextColor={
-                  colors.textMuted
-                }
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="tel"
-                keyboardType="phone-pad"
-                editable={!isLoading}
-              />
-            </View>
+            <PhoneInput
+              country="PH"
+              placeholder="Mobile Number"
+              value={form.phone_number || undefined}
+              onChange={(value) => {
+                updateField("phone_number", value ?? "");
+              }}
+              style={[styles.input, errors.phone_number && styles.inputError]}
+              editable={!isLoading}
+            />
 
             {errors.phone_number && (
-              <Text style={styles.errorText}>
-                {errors.phone_number}
-              </Text>
+              <Text style={styles.errorText}>{errors.phone_number}</Text>
             )}
           </View>
 
           {/* Phone Number Note */}
 
           <Text style={styles.note}>
-            Enter your Philippine mobile
-            number in +639XXXXXXXXX format.
+            Note: Your phone number can also be used to reset your password.
           </Text>
 
           {/* Server Error */}
 
           {serverError && (
             <View style={styles.errorBox}>
-              <Ionicons
-                name="alert-circle-outline"
-                size={18}
-                color="#B91C1C"
-              />
+              <Ionicons name="alert-circle-outline" size={18} color="#B91C1C" />
 
-              <Text
-                style={styles.serverErrorText}
-              >
-                {serverError}
-              </Text>
+              <Text style={styles.serverErrorText}>{serverError}</Text>
             </View>
           )}
 
@@ -425,33 +313,23 @@ export default function SignUp() {
 
           <TouchableOpacity
             activeOpacity={0.85}
-            style={[
-              styles.button,
-              isLoading &&
-                styles.buttonDisabled,
-            ]}
+            style={[styles.button, isLoading && styles.buttonDisabled]}
             onPress={() => {
               void onRegister();
             }}
             disabled={isLoading}
           >
             {isLoading ? (
-              <ActivityIndicator
-                color={colors.textGreenBg}
-              />
+              <ActivityIndicator color={colors.textGreenBg} />
             ) : (
-              <Text style={styles.buttonText}>
-                Submit
-              </Text>
+              <Text style={styles.buttonText}>Submit</Text>
             )}
           </TouchableOpacity>
 
           {/* Login Link */}
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>
-              Already have an account?{" "}
-            </Text>
+            <Text style={styles.footerText}>Already have an account? </Text>
 
             <TouchableOpacity
               onPress={() =>
@@ -464,9 +342,7 @@ export default function SignUp() {
               }
               disabled={isLoading}
             >
-              <Text style={styles.link}>
-                Log in Here
-              </Text>
+              <Text style={styles.link}>Log in Here</Text>
             </TouchableOpacity>
           </View>
         </View>
