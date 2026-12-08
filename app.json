@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.gestagene.cdm"
+      "package": "com.gestagene.cdm",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -33,7 +34,11 @@
         {
           "cameraPermission": "Allow CDM to access your camera for student verification."
         }
-      ]
+      ],
+      "expo-secure-store",
+      ["./plugins/withFirebaseBom.js", { "bom": "34.19.0" }],
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth"
     ],
     "extra": {
       "router": {

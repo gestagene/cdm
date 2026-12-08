@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -16,36 +11,23 @@ import {
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
-import {
-  useFocusEffect,
-  useRouter,
-} from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors } from "../../constants/theme";
 import { useAuth } from "../../hooks/useAuth";
 
-import {
-  getVerificationStatus,
-} from "../../services/verificationService";
+import { getVerificationStatus } from "../../services/verificationService";
 
-import type {
-  VerificationStatusResponse,
-} from "../../types/verification";
+import type { VerificationStatusResponse } from "../../types/verification";
 
 /* ---------- TYPES ---------- */
 
-type Screen =
-  | "profile"
-  | "edit"
-  | "saved";
+type Screen = "profile" | "edit" | "saved";
 
 /* ---------- SCREEN TITLES ---------- */
 
-const titles: Record<
-  Exclude<Screen, "profile">,
-  string
-> = {
+const titles: Record<Exclude<Screen, "profile">, string> = {
   edit: "Edit Profile",
   saved: "Saved Items",
 };
@@ -58,139 +40,123 @@ export default function Profile() {
 
   const { user, logout } = useAuth();
 
-  const [screen, setScreen] =
-    useState<Screen>("profile");
+  const [screen, setScreen] = useState<Screen>("profile");
 
-  const [isLoggingOut, setIsLoggingOut] =
-    useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const logoutLock = useRef(false);
 
   /* ---------- STUDENT ID VERIFICATION STATUS ---------- */
 
-const userId = user?.id;
+  const userId = user?.id;
 
-const [verificationState, setVerificationState] =
-  useState<{
+  const [verificationState, setVerificationState] = useState<{
     userId: string;
     status: VerificationStatusResponse | null;
     failed: boolean;
   } | null>(null);
 
-useFocusEffect(
-  useCallback(() => {
-    if (!userId) return;
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
 
-    const controller = new AbortController();
+      const controller = new AbortController();
 
-    void (async () => {
-      await Promise.resolve();
+      void (async () => {
+        await Promise.resolve();
 
-      if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
 
-      setVerificationState({
-        userId,
-        status: null,
-        failed: false,
-      });
+        setVerificationState({
+          userId,
+          status: null,
+          failed: false,
+        });
 
-      try {
-        const status =
-          await getVerificationStatus(
-            controller.signal
-          );
+        try {
+          const status = await getVerificationStatus(controller.signal);
 
-        if (!controller.signal.aborted) {
-          setVerificationState({
-            userId,
-            status,
-            failed: false,
-          });
+          if (!controller.signal.aborted) {
+            setVerificationState({
+              userId,
+              status,
+              failed: false,
+            });
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setVerificationState({
+              userId,
+              status: null,
+              failed: true,
+            });
+          }
         }
-      } catch {
-        if (!controller.signal.aborted) {
-          setVerificationState({
-            userId,
-            status: null,
-            failed: true,
-          });
-        }
-      }
-    })();
+      })();
 
-    return () => controller.abort();
-  }, [userId])
-);
+      return () => controller.abort();
+    }, [userId]),
+  );
 
-const currentVerification =
-  verificationState?.userId === userId
-    ? verificationState
-    : null;
+  const currentVerification =
+    verificationState?.userId === userId ? verificationState : null;
 
-const idStatus = currentVerification?.status;
+  const idStatus = currentVerification?.status;
 
-const idLabel = currentVerification?.failed
-  ? "CHECK STATUS"
-  : !idStatus
-    ? "CHECKING"
-    : idStatus.id_verified
-      ? "VERIFIED"
-      : idStatus.latest_status === "pending"
-        ? "PENDING"
-        : idStatus.attempts_left <= 0
-          ? "LIMIT REACHED"
-          : idStatus.latest_status === "rejected"
-            ? "RETRY"
-            : "ADD";
+  const idLabel = currentVerification?.failed
+    ? "CHECK STATUS"
+    : !idStatus
+      ? "CHECKING"
+      : idStatus.id_verified
+        ? "VERIFIED"
+        : idStatus.latest_status === "pending"
+          ? "PENDING"
+          : idStatus.attempts_left <= 0
+            ? "LIMIT REACHED"
+            : idStatus.latest_status === "rejected"
+              ? "RETRY"
+              : "ADD";
 
-const idBadgeColor =
-  idLabel === "VERIFIED"
-    ? colors.primary
-    : idLabel === "RETRY"
-      ? colors.error
-      : colors.textMuted;
+  const idBadgeColor =
+    idLabel === "VERIFIED"
+      ? colors.primary
+      : idLabel === "RETRY"
+        ? colors.error
+        : colors.textMuted;
 
-const idBadgeBackground =
-  idLabel === "VERIFIED"
-    ? "rgba(16, 185, 129, 0.15)"
-    : idLabel === "PENDING"
-      ? "rgba(250, 204, 21, 0.25)"
-      : colors.border;
+  const idBadgeBackground =
+    idLabel === "VERIFIED"
+      ? "rgba(16, 185, 129, 0.15)"
+      : idLabel === "PENDING"
+        ? "rgba(250, 204, 21, 0.25)"
+        : colors.border;
 
   /* ---------- USER INFORMATION ---------- */
 
   const username = user?.username ?? "User";
 
-  const initials = username
-    .replace(/_/g, "")
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = username.replace(/_/g, "").slice(0, 2).toUpperCase();
 
-  const verificationLevel =
-    user?.verification_level ?? "Unknown";
+  const verificationLevel = user?.verification_level ?? "Unknown";
 
-  const verificationLabel =
-    verificationLevel
-      .replace(/_/g, " ")
-      .replace(/\b\w/g, (char) =>
-        char.toUpperCase()
-      );
+  const verificationLabel = verificationLevel
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 
   /* ---------- ANDROID BACK BUTTON ---------- */
 
   useEffect(() => {
-    const subscription =
-      BackHandler.addEventListener(
-        "hardwareBackPress",
-        () => {
-          if (screen !== "profile") {
-            setScreen("profile");
-            return true;
-          }
-
-          return false;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (screen !== "profile") {
+          setScreen("profile");
+          return true;
         }
-      );
+
+        return false;
+      },
+    );
 
     return () => subscription.remove();
   }, [screen]);
@@ -213,7 +179,7 @@ const idBadgeBackground =
     } catch {
       Alert.alert(
         "Logged Out",
-        "Your local session was cleared, but the server could not confirm logout."
+        "Your local session was cleared, but the server could not confirm logout.",
       );
     } finally {
       logoutLock.current = false;
@@ -226,23 +192,19 @@ const idBadgeBackground =
       return;
     }
 
-    Alert.alert(
-      "Log Out",
-      "Are you sure you want to log out?",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
+    Alert.alert("Log Out", "Are you sure you want to log out?", [
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
+      {
+        text: "Log Out",
+        style: "destructive",
+        onPress: () => {
+          void handleLogout();
         },
-        {
-          text: "Log Out",
-          style: "destructive",
-          onPress: () => {
-            void handleLogout();
-          },
-        },
-      ]
-    );
+      },
+    ]);
   };
 
   /* ---------- PROFILE MENU ---------- */
@@ -272,7 +234,6 @@ const idBadgeBackground =
     },
   ];
 
-
   /* ---------- USER INTERFACE ---------- */
 
   return (
@@ -290,22 +251,15 @@ const idBadgeBackground =
             ]}
           >
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {initials}
-              </Text>
+              <Text style={styles.avatarText}>{initials}</Text>
             </View>
 
             <View style={styles.info}>
-              <Text
-                style={styles.name}
-                numberOfLines={2}
-              >
+              <Text style={styles.name} numberOfLines={2}>
                 {username}
               </Text>
 
-              <Text style={styles.sub}>
-                {verificationLabel}
-              </Text>
+              <Text style={styles.sub}>{verificationLabel}</Text>
             </View>
           </View>
 
@@ -313,24 +267,16 @@ const idBadgeBackground =
             activeOpacity={0.8}
             style={styles.editButton}
             disabled={isLoggingOut}
-            onPress={() =>
-              setScreen("edit")
-            }
+            onPress={() => setScreen("edit")}
           >
-            <Text style={styles.editText}>
-              Edit Profile
-            </Text>
+            <Text style={styles.editText}>Edit Profile</Text>
           </TouchableOpacity>
 
           {menu.map((item) => (
             <TouchableOpacity
               key={item.label}
               activeOpacity={0.7}
-              style={[
-                styles.menuRow,
-                item.disabled &&
-                  styles.disabledRow,
-              ]}
+              style={[styles.menuRow, item.disabled && styles.disabledRow]}
               onPress={() => {
                 if (item.label === "Log Out") {
                   confirmLogout();
@@ -338,10 +284,7 @@ const idBadgeBackground =
                   item.onPress?.();
                 }
               }}
-              disabled={
-                isLoggingOut ||
-                item.disabled
-              }
+              disabled={isLoggingOut || item.disabled}
             >
               <Text
                 style={[
@@ -351,18 +294,13 @@ const idBadgeBackground =
                   },
                 ]}
               >
-                {item.label === "Log Out" &&
-                isLoggingOut
+                {item.label === "Log Out" && isLoggingOut
                   ? "Logging out..."
                   : item.label}
               </Text>
 
-              {item.label === "Log Out" &&
-              isLoggingOut ? (
-                <ActivityIndicator
-                  size="small"
-                  color={colors.error}
-                />
+              {item.label === "Log Out" && isLoggingOut ? (
+                <ActivityIndicator size="small" color={colors.error} />
               ) : (
                 <Ionicons
                   name="chevron-forward"
@@ -387,9 +325,7 @@ const idBadgeBackground =
           ]}
         >
           <TouchableOpacity
-            onPress={() =>
-              setScreen("profile")
-            }
+            onPress={() => setScreen("profile")}
             hitSlop={10}
             style={styles.back}
           >
@@ -400,9 +336,7 @@ const idBadgeBackground =
             />
           </TouchableOpacity>
 
-          <Text style={styles.headerText}>
-            {titles[screen]}
-          </Text>
+          <Text style={styles.headerText}>{titles[screen]}</Text>
         </View>
       )}
 
@@ -410,14 +344,10 @@ const idBadgeBackground =
 
       {screen === "edit" && (
         <>
-          <Text style={styles.section}>
-            General
-          </Text>
+          <Text style={styles.section}>General</Text>
 
           <View style={styles.editRow}>
-            <Text style={styles.label}>
-              Username
-            </Text>
+            <Text style={styles.label}>Username</Text>
 
             <Text
               style={[
@@ -433,40 +363,27 @@ const idBadgeBackground =
           </View>
 
           <View style={styles.editRow}>
-            <Text style={styles.label}>
-              Phone Number
-            </Text>
+            <Text style={styles.label}>Phone Number</Text>
 
-            <Text style={styles.unavailable}>
-              Not available
-            </Text>
+            <Text style={styles.unavailable}>Not available</Text>
           </View>
 
           <View style={styles.editRow}>
-            <Text style={styles.label}>
-              Password
-            </Text>
+            <Text style={styles.label}>Password</Text>
 
-            <Text style={styles.unavailable}>
-              Change unavailable
-            </Text>
+            <Text style={styles.unavailable}>Change unavailable</Text>
           </View>
 
-          <Text style={styles.section}>
-            Verification
-          </Text>
+          <Text style={styles.section}>Verification</Text>
 
           <View style={styles.editRow}>
-            <Text style={styles.label}>
-              Verification Level
-            </Text>
+            <Text style={styles.label}>Verification Level</Text>
 
             <View
               style={[
                 styles.pill,
                 {
-                  backgroundColor:
-                    colors.border,
+                  backgroundColor: colors.border,
                 },
               ]}
             >
@@ -474,8 +391,7 @@ const idBadgeBackground =
                 style={[
                   styles.pillText,
                   {
-                    color:
-                      colors.textMuted,
+                    color: colors.textMuted,
                   },
                 ]}
               >
@@ -493,36 +409,21 @@ const idBadgeBackground =
           >
             <Text style={styles.label}>Student ID</Text>
 
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: idBadgeBackground },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  { color: idBadgeColor },
-                ]}
-              >
+            <View style={[styles.pill, { backgroundColor: idBadgeBackground }]}>
+              <Text style={[styles.pillText, { color: idBadgeColor }]}>
                 {idLabel}
               </Text>
             </View>
           </TouchableOpacity>
 
           <View style={styles.editRow}>
-            <Text style={styles.label}>
-              Institutional Email
-            </Text>
+            <Text style={styles.label}>Institutional Email</Text>
 
-            <Text style={styles.unavailable}>
-              Not available
-            </Text>
+            <Text style={styles.unavailable}>Not available</Text>
           </View>
 
           <Text style={styles.note}>
-            Additional profile features will be available
-            after integration.
+            Additional profile features will be available after integration.
           </Text>
         </>
       )}
@@ -537,13 +438,10 @@ const idBadgeBackground =
             color={colors.textMuted}
           />
 
-          <Text style={styles.emptyTitle}>
-            Saved Items
-          </Text>
+          <Text style={styles.emptyTitle}>Saved Items</Text>
 
           <Text style={styles.emptyText}>
-            Saved item integration is not yet
-            available.
+            Saved item integration is not yet available.
           </Text>
         </View>
       )}
@@ -566,7 +464,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingBottom: 24,
+    paddingBottom: 18,
   },
 
   avatar: {
@@ -581,7 +479,7 @@ const styles = StyleSheet.create({
   avatarText: {
     color: colors.primary,
     fontSize: 34,
-    fontWeight: "800",
+    fontWeight: "bold",
   },
 
   info: {
@@ -591,16 +489,14 @@ const styles = StyleSheet.create({
 
   name: {
     color: colors.textGreenBg,
-    fontSize: 20,
-    fontWeight: "800",
-    letterSpacing: 1,
+    fontSize: 24,
+    fontWeight: "bold",
   },
 
   sub: {
     color: colors.textGreenBg,
-    fontSize: 14,
-    fontWeight: "700",
-    letterSpacing: 1,
+    fontSize: 16,
+    fontWeight: "semibold",
     marginTop: 2,
   },
 
@@ -660,9 +556,8 @@ const styles = StyleSheet.create({
 
   headerText: {
     color: colors.textGreenBg,
-    fontSize: 24,
-    fontWeight: "800",
-    letterSpacing: 2,
+    fontSize: 18,
+    fontWeight: "bold",
   },
 
   /* ---------- EDIT PROFILE ---------- */

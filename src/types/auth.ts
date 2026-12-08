@@ -4,6 +4,7 @@ export interface UserRegister {
   username: string;
   password: string;
   phone_number: string;
+  firebase_id_token?: string;
 }
 
 /* ---------- LOGIN REQUEST ---------- */

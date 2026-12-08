@@ -1,4 +1,3 @@
-
 import { useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import { File } from "expo-file-system";
@@ -20,10 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { colors } from "../../constants/theme";
 
-import type {
-  Category,
-  Condition,
-} from "../../types/listing";
+import type { Category, Condition } from "../../types/listing";
 
 import { useAuth } from "../../hooks/useAuth";
 import { authService } from "../../services/auth";
@@ -43,12 +39,7 @@ const CATEGORIES: Exclude<Category, "All">[] = [
   "Others",
 ];
 
-const CONDITIONS: Condition[] = [
-  "New",
-  "Like New",
-  "Good",
-  "Fair",
-];
+const CONDITIONS: Condition[] = ["New", "Like New", "Good", "Fair"];
 
 const MIN_TITLE = 5;
 const MAX_TITLE = 80;
@@ -56,10 +47,7 @@ const MAX_TITLE = 80;
 const MAX_PHOTOS = 5;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
-const ALLOWED_IMAGE_TYPES = [
-  "image/jpeg",
-  "image/png",
-];
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png"];
 
 const MIN_PRICE = 1;
 const MAX_PRICE = 1000000;
@@ -69,55 +57,40 @@ const MAX_DESCRIPTION_CHARS = 1000;
 
 /* ---------- VALIDATION HELPERS ---------- */
 
-const isAllowedImage = (
-  asset: ImagePicker.ImagePickerAsset
-) => {
+const isAllowedImage = (asset: ImagePicker.ImagePickerAsset) => {
   const mime = asset.mimeType?.toLowerCase();
 
   if (mime) {
     return ALLOWED_IMAGE_TYPES.includes(mime);
   }
 
-  return /\.(jpe?g|png)$/i.test(
-    asset.fileName ?? asset.uri
-  );
+  return /\.(jpe?g|png)$/i.test(asset.fileName ?? asset.uri);
 };
 
 const countWords = (text: string) =>
-  text.trim() === ""
-    ? 0
-    : text.trim().split(/\s+/).length;
+  text.trim() === "" ? 0 : text.trim().split(/\s+/).length;
 
 /* ---------- SELL SCREEN ---------- */
 
 export default function Sell() {
   const router = useRouter();
 
-  const {
-    isAuthenticated,
-    logout,
-  } = useAuth();
+  const { isAuthenticated, logout } = useAuth();
 
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
 
-  const [category, setCategory] =
-    useState<Exclude<Category, "All"> | "">("");
+  const [category, setCategory] = useState<Exclude<Category, "All"> | "">("");
 
-  const [condition, setCondition] =
-    useState<Condition | "">("");
+  const [condition, setCondition] = useState<Condition | "">("");
 
-  const [description, setDescription] =
-    useState("");
+  const [description, setDescription] = useState("");
 
-  const [photos, setPhotos] =
-    useState<string[]>([]);
+  const [photos, setPhotos] = useState<string[]>([]);
 
-  const [posting, setPosting] =
-    useState(false);
+  const [posting, setPosting] = useState(false);
 
-  const [picking, setPicking] =
-    useState(false);
+  const [picking, setPicking] = useState(false);
 
   const submitLock = useRef(false);
   const pickerLock = useRef(false);
@@ -127,16 +100,11 @@ export default function Sell() {
   /* ---------- PICK PRODUCT PHOTOS ---------- */
 
   const pickPhoto = async () => {
-    if (
-      posting ||
-      pickerLock.current ||
-      submitLock.current
-    ) {
+    if (posting || pickerLock.current || submitLock.current) {
       return;
     }
 
-    const remaining =
-      MAX_PHOTOS - photos.length;
+    const remaining = MAX_PHOTOS - photos.length;
 
     if (remaining <= 0) return;
 
@@ -144,13 +112,12 @@ export default function Sell() {
     setPicking(true);
 
     try {
-      const result =
-        await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ["images"],
-          allowsMultipleSelection: true,
-          selectionLimit: remaining,
-          quality: 0.7,
-        });
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: remaining,
+        quality: 0.7,
+      });
 
       if (result.canceled) return;
 
@@ -159,25 +126,19 @@ export default function Sell() {
 
       for (const asset of result.assets) {
         if (!isAllowedImage(asset)) {
-          errors.push(
-            "Only JPEG and PNG images are allowed."
-          );
+          errors.push("Only JPEG and PNG images are allowed.");
           continue;
         }
 
         const file = new File(asset.uri);
 
         if (!file.exists || file.size <= 0) {
-          errors.push(
-            "One selected image could not be read."
-          );
+          errors.push("One selected image could not be read.");
           continue;
         }
 
         if (file.size > MAX_IMAGE_SIZE) {
-          errors.push(
-            "Each image must be 5 MB or smaller."
-          );
+          errors.push("Each image must be 5 MB or smaller.");
           continue;
         }
 
@@ -185,20 +146,19 @@ export default function Sell() {
       }
 
       setPhotos((current) =>
-        [...new Set([...current, ...validUris])]
-          .slice(0, MAX_PHOTOS)
+        [...new Set([...current, ...validUris])].slice(0, MAX_PHOTOS),
       );
 
       if (errors.length > 0) {
         Alert.alert(
           "Some photos were skipped",
-          [...new Set(errors)].join("\n")
+          [...new Set(errors)].join("\n"),
         );
       }
     } catch {
       Alert.alert(
         "Image selection failed",
-        "Unable to select images. Please try again."
+        "Unable to select images. Please try again.",
       );
     } finally {
       pickerLock.current = false;
@@ -209,16 +169,11 @@ export default function Sell() {
   /* ---------- REMOVE PHOTO ---------- */
 
   const removePhoto = (index: number) => {
-    if (
-      submitLock.current ||
-      pickerLock.current
-    ) {
+    if (submitLock.current || pickerLock.current) {
       return;
     }
 
-    setPhotos((current) =>
-      current.filter((_, i) => i !== index)
-    );
+    setPhotos((current) => current.filter((_, i) => i !== index));
   };
 
   /* ---------- PRICE VALIDATION ---------- */
@@ -226,9 +181,7 @@ export default function Sell() {
   const handlePriceChange = (text: string) => {
     if (submitLock.current) return;
 
-    const [whole, ...rest] = text
-      .replace(/[^0-9.]/g, "")
-      .split(".");
+    const [whole, ...rest] = text.replace(/[^0-9.]/g, "").split(".");
 
     const cleaned = rest.length
       ? `${whole}.${rest.join("").slice(0, 2)}`
@@ -253,14 +206,11 @@ export default function Sell() {
 
   /* ---------- DESCRIPTION VALIDATION ---------- */
 
-  const handleDescriptionChange = (
-    text: string
-  ) => {
+  const handleDescriptionChange = (text: string) => {
     if (submitLock.current) return;
 
     if (
-      countWords(text) >
-        MAX_DESCRIPTION_WORDS ||
+      countWords(text) > MAX_DESCRIPTION_WORDS ||
       text.length > MAX_DESCRIPTION_CHARS
     ) {
       return;
@@ -272,28 +222,18 @@ export default function Sell() {
   /* ---------- POST LISTING ---------- */
 
   const handlePost = async () => {
-    if (
-      submitLock.current ||
-      posting ||
-      pickerLock.current
-    ) {
+    if (submitLock.current || posting || pickerLock.current) {
       return;
     }
 
     if (!isAuthenticated) {
-      Alert.alert(
-        "Login required",
-        "Please log in before posting a listing."
-      );
+      Alert.alert("Login required", "Please log in before posting a listing.");
       return;
     }
 
-    const normalizedTitle = title
-      .trim()
-      .replace(/\s+/g, " ");
+    const normalizedTitle = title.trim().replace(/\s+/g, " ");
 
-    const normalizedDescription =
-      description.trim();
+    const normalizedDescription = description.trim();
 
     /* ---------- REQUIRED FIELDS ---------- */
 
@@ -304,10 +244,7 @@ export default function Sell() {
       !condition ||
       !normalizedDescription
     ) {
-      Alert.alert(
-        "Required fields",
-        "Please fill in all fields."
-      );
+      Alert.alert("Required fields", "Please fill in all fields.");
       return;
     }
 
@@ -319,7 +256,7 @@ export default function Sell() {
     ) {
       Alert.alert(
         "Invalid title",
-        `Title must contain ${MIN_TITLE}–${MAX_TITLE} characters.`
+        `Title must contain ${MIN_TITLE}–${MAX_TITLE} characters.`,
       );
       return;
     }
@@ -328,42 +265,30 @@ export default function Sell() {
 
     const value = Number(price);
 
-    if (
-      !Number.isFinite(value) ||
-      value < MIN_PRICE ||
-      value > MAX_PRICE
-    ) {
+    if (!Number.isFinite(value) || value < MIN_PRICE || value > MAX_PRICE) {
       Alert.alert(
         "Invalid price",
-        `Price must be between ₱${MIN_PRICE} and ₱${MAX_PRICE.toLocaleString()}.`
+        `Price must be between ₱${MIN_PRICE} and ₱${MAX_PRICE.toLocaleString()}.`,
       );
       return;
     }
 
     /* ---------- PHOTO VALIDATION ---------- */
 
-    if (
-      photos.length < 1 ||
-      photos.length > MAX_PHOTOS
-    ) {
-      Alert.alert(
-        "Photos required",
-        "Please upload between 1 and 5 photos."
-      );
+    if (photos.length < 1 || photos.length > MAX_PHOTOS) {
+      Alert.alert("Photos required", "Please upload between 1 and 5 photos.");
       return;
     }
 
     /* ---------- DESCRIPTION VALIDATION ---------- */
 
     if (
-      countWords(normalizedDescription) >
-        MAX_DESCRIPTION_WORDS ||
-      normalizedDescription.length >
-        MAX_DESCRIPTION_CHARS
+      countWords(normalizedDescription) > MAX_DESCRIPTION_WORDS ||
+      normalizedDescription.length > MAX_DESCRIPTION_CHARS
     ) {
       Alert.alert(
         "Invalid description",
-        "Description must not exceed 150 words or 1,000 characters."
+        "Description must not exceed 150 words or 1,000 characters.",
       );
       return;
     }
@@ -376,8 +301,7 @@ export default function Sell() {
     try {
       /* ---------- CHECK VERIFICATION ---------- */
 
-      const verification =
-        await getVerificationStatus();
+      const verification = await getVerificationStatus();
 
       if (!verification.id_verified) {
         Alert.alert(
@@ -390,10 +314,9 @@ export default function Sell() {
             },
             {
               text: "Verify Now",
-              onPress: () =>
-                router.push("/verification"),
+              onPress: () => router.push("/verification"),
             },
-          ]
+          ],
         );
 
         return;
@@ -401,16 +324,12 @@ export default function Sell() {
 
       /* ---------- REFRESH ACCESS TOKEN ---------- */
 
-      const refreshed =
-        await authService.refresh();
+      const refreshed = await authService.refresh();
 
       if (!refreshed) {
         await logout();
 
-        Alert.alert(
-          "Session expired",
-          "Please log in again before posting."
-        );
+        Alert.alert("Session expired", "Please log in again before posting.");
 
         return;
       }
@@ -428,7 +347,7 @@ export default function Sell() {
 
       if (!listing?.id) {
         throw new Error(
-          "The server returned an unexpected response. Check your listings before trying again."
+          "The server returned an unexpected response. Check your listings before trying again.",
         );
       }
 
@@ -447,52 +366,44 @@ export default function Sell() {
         case "active":
           Alert.alert(
             "Listing published",
-            "Your listing is now available in the marketplace."
+            "Your listing is now available in the marketplace.",
           );
           break;
 
         case "rejected":
           Alert.alert(
             "Listing rejected",
-            listing.reject_reason ??
-              "Your listing did not pass moderation."
+            listing.reject_reason ?? "Your listing did not pass moderation.",
           );
           break;
 
         case "needs_review":
           Alert.alert(
             "Under review",
-            "Your listing requires further moderation before publication."
+            "Your listing requires further moderation before publication.",
           );
           break;
 
         case "pending":
           Alert.alert(
             "Listing submitted",
-            "Your listing is awaiting moderation and will appear once approved."
+            "Your listing is awaiting moderation and will appear once approved.",
           );
           break;
 
         default:
-          Alert.alert(
-            "Listing submitted",
-            "Your listing has been received."
-          );
+          Alert.alert("Listing submitted", "Your listing has been received.");
       }
 
       if (__DEV__) {
-        console.log(
-          "LISTING SUBMITTED:",
-          listing.id,
-          listing.status
-        );
+        console.log("LISTING SUBMITTED:", listing.id, listing.status);
       }
     } catch (error: unknown) {
       Alert.alert(
         "Unable to post listing",
         error instanceof Error
           ? error.message
-          : "Something went wrong. Please try again."
+          : "Something went wrong. Please try again.",
       );
     } finally {
       submitLock.current = false;
@@ -505,15 +416,10 @@ export default function Sell() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerText}>
-          New Listing
-        </Text>
+        <Text style={styles.headerText}>New Listing</Text>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior="height"
-      >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="height">
         <ScrollView
           contentContainerStyle={styles.form}
           keyboardShouldPersistTaps="handled"
@@ -527,14 +433,8 @@ export default function Sell() {
 
           <View style={styles.photoGrid}>
             {photos.map((uri, i) => (
-              <View
-                key={uri}
-                style={styles.photoCard}
-              >
-                <Image
-                  source={{ uri }}
-                  style={styles.photoImage}
-                />
+              <View key={uri} style={styles.photoCard}>
+                <Image source={{ uri }} style={styles.photoImage} />
 
                 <TouchableOpacity
                   style={styles.removeBadge}
@@ -543,39 +443,24 @@ export default function Sell() {
                   accessibilityRole="button"
                   accessibilityLabel={`Remove photo ${i + 1}`}
                 >
-                  <Ionicons
-                    name="close"
-                    size={14}
-                    color="#fff"
-                  />
+                  <Ionicons name="close" size={14} color="#fff" />
                 </TouchableOpacity>
               </View>
             ))}
 
             {photos.length < MAX_PHOTOS && (
               <TouchableOpacity
-                style={[
-                  styles.photoCard,
-                  formDisabled && styles.disabled,
-                ]}
+                style={[styles.photoCard, formDisabled && styles.disabled]}
                 onPress={pickPhoto}
                 activeOpacity={0.7}
                 disabled={formDisabled}
                 accessibilityRole="button"
                 accessibilityLabel="Add product photos"
               >
-                <Ionicons
-                  name="camera"
-                  size={28}
-                  color="#888"
-                />
+                <Ionicons name="camera" size={28} color="#888" />
 
                 <View style={styles.addBadge}>
-                  <Ionicons
-                    name="add"
-                    size={18}
-                    color="#000"
-                  />
+                  <Ionicons name="add" size={18} color="#000" />
                 </View>
               </TouchableOpacity>
             )}
@@ -583,9 +468,7 @@ export default function Sell() {
 
           {/* ---------- TITLE ---------- */}
 
-          <Text style={styles.label}>
-            Title
-          </Text>
+          <Text style={styles.label}>Title</Text>
 
           <TextInput
             style={styles.input}
@@ -602,14 +485,10 @@ export default function Sell() {
 
           {/* ---------- PRICE ---------- */}
 
-          <Text style={styles.label}>
-            Price
-          </Text>
+          <Text style={styles.label}>Price</Text>
 
           <View style={styles.priceBox}>
-            <Text style={styles.pesoSign}>
-              ₱
-            </Text>
+            <Text style={styles.pesoSign}>₱</Text>
 
             <TextInput
               style={styles.priceInput}
@@ -624,24 +503,14 @@ export default function Sell() {
 
           {/* ---------- CATEGORY ---------- */}
 
-          <Text style={styles.label}>
-            Category
-          </Text>
+          <Text style={styles.label}>Category</Text>
 
           <View style={styles.chipRow}>
             {CATEGORIES.map((item) => (
               <TouchableOpacity
                 key={item}
-                style={[
-                  styles.chip,
-                  category === item &&
-                    styles.chipActive,
-                ]}
-                onPress={() =>
-                  setCategory(
-                    category === item ? "" : item
-                  )
-                }
+                style={[styles.chip, category === item && styles.chipActive]}
+                onPress={() => setCategory(category === item ? "" : item)}
                 disabled={formDisabled}
                 accessibilityRole="button"
                 accessibilityState={{
@@ -651,9 +520,7 @@ export default function Sell() {
               >
                 <Text
                   style={
-                    category === item
-                      ? styles.chipTextActive
-                      : styles.chipText
+                    category === item ? styles.chipTextActive : styles.chipText
                   }
                 >
                   {item}
@@ -664,24 +531,14 @@ export default function Sell() {
 
           {/* ---------- CONDITION ---------- */}
 
-          <Text style={styles.label}>
-            Condition
-          </Text>
+          <Text style={styles.label}>Condition</Text>
 
           <View style={styles.chipRow}>
             {CONDITIONS.map((item) => (
               <TouchableOpacity
                 key={item}
-                style={[
-                  styles.chip,
-                  condition === item &&
-                    styles.chipActive,
-                ]}
-                onPress={() =>
-                  setCondition(
-                    condition === item ? "" : item
-                  )
-                }
+                style={[styles.chip, condition === item && styles.chipActive]}
+                onPress={() => setCondition(condition === item ? "" : item)}
                 disabled={formDisabled}
                 accessibilityRole="button"
                 accessibilityState={{
@@ -691,9 +548,7 @@ export default function Sell() {
               >
                 <Text
                   style={
-                    condition === item
-                      ? styles.chipTextActive
-                      : styles.chipText
+                    condition === item ? styles.chipTextActive : styles.chipText
                   }
                 >
                   {item}
@@ -704,15 +559,10 @@ export default function Sell() {
 
           {/* ---------- DESCRIPTION ---------- */}
 
-          <Text style={styles.label}>
-            Description
-          </Text>
+          <Text style={styles.label}>Description</Text>
 
           <TextInput
-            style={[
-              styles.input,
-              styles.textArea,
-            ]}
+            style={[styles.input, styles.textArea]}
             placeholder="Size, usage, flaws..."
             multiline
             value={description}
@@ -728,10 +578,7 @@ export default function Sell() {
           {/* ---------- POST BUTTON ---------- */}
 
           <TouchableOpacity
-            style={[
-              styles.postButton,
-              formDisabled && styles.disabled,
-            ]}
+            style={[styles.postButton, formDisabled && styles.disabled]}
             onPress={handlePost}
             disabled={formDisabled}
             accessibilityRole="button"
@@ -741,9 +588,7 @@ export default function Sell() {
             }}
           >
             <Text style={styles.postButtonText}>
-              {posting
-                ? "Posting..."
-                : "Post Listing"}
+              {posting ? "Posting..." : "Post Listing"}
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -766,18 +611,13 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
     paddingHorizontal: 16,
   },
-
   headerText: {
     color: colors.textGreenBg,
     fontSize: 18,
     fontWeight: "bold",
+    textAlign: "center",
   },
-
-  form: {
-    padding: 16,
-    paddingBottom: 140,
-  },
-
+  form: { padding: 16, paddingBottom: 140 },
   label: {
     fontSize: 13,
     fontWeight: "600",
