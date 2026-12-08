@@ -19,7 +19,7 @@ export interface UserLogin {
 export interface UserOut {
   id: string;
   username: string;
-  verification_level: string;
+  verification_level: VerificationLevel;
 }
 
 /* ---------- TOKEN RESPONSE ---------- */
@@ -41,3 +41,5 @@ export interface RefreshRequest {
 export interface RegisterForm extends UserRegister {
   confirm_password: string;
 }
+
+export type VerificationLevel = "unverified" | "basic" | "fully_verified";

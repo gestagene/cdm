@@ -4,28 +4,35 @@ import * as SecureStore from "expo-secure-store";
 import {
   ACCOUNT_API_URL,
   LISTING_API_URL,
+  CHAT_API_URL,
 } from "../constants/api";
 import type { Token } from "../types/auth";
 
 /* ---------- API CONFIGURATION ---------- */
 
 export const API_URL = ACCOUNT_API_URL.replace(/\/+$/, "");
+const SERVICE_URLS = {
+  account: API_URL,
+  listing: LISTING_API_URL,
+  chat: CHAT_API_URL,
+} as const;
 
+export const CHAT_WS_URL = `${CHAT_API_URL.trim()
+  .replace(/\/+$/, "")
+  .replace(/^http/, "ws")}/api/chat/ws`;
+console.log("WS URL:", CHAT_WS_URL);
 /* ---------- API ERRORS ---------- */
 
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
-    public readonly detail: unknown
+    public readonly detail: unknown,
   ) {
     super(ApiError.format(detail, status));
     this.name = "ApiError";
   }
 
-  private static format(
-    detail: unknown,
-    status: number
-  ): string {
+  private static format(detail: unknown, status: number): string {
     if (typeof detail === "string") {
       return detail;
     }
@@ -57,14 +64,11 @@ const SESSION_KEY = "cdm_auth_session";
 
 let session: Token | null = null;
 
-let sessionExpiredHandler:
-  | (() => void)
-  | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
 
 export const tokenStore = {
   async load() {
-    const stored =
-      await SecureStore.getItemAsync(SESSION_KEY);
+    const stored = await SecureStore.getItemAsync(SESSION_KEY);
 
     session = null;
 
@@ -80,14 +84,10 @@ export const tokenStore = {
         ) {
           session = parsed;
         } else {
-          await SecureStore.deleteItemAsync(
-            SESSION_KEY
-          );
+          await SecureStore.deleteItemAsync(SESSION_KEY);
         }
       } catch {
-        await SecureStore.deleteItemAsync(
-          SESSION_KEY
-        );
+        await SecureStore.deleteItemAsync(SESSION_KEY);
       }
     }
 
@@ -98,10 +98,7 @@ export const tokenStore = {
   },
 
   async save(tokens: Token) {
-    await SecureStore.setItemAsync(
-      SESSION_KEY,
-      JSON.stringify(tokens)
-    );
+    await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(tokens));
 
     session = tokens;
   },
@@ -109,19 +106,13 @@ export const tokenStore = {
   async clear() {
     session = null;
 
-    await SecureStore.deleteItemAsync(
-      SESSION_KEY
-    );
+    await SecureStore.deleteItemAsync(SESSION_KEY);
 
     // Remove tokens saved by the previous implementation.
 
-    await SecureStore.deleteItemAsync(
-      "access_token"
-    );
+    await SecureStore.deleteItemAsync("access_token");
 
-    await SecureStore.deleteItemAsync(
-      "refresh_token"
-    );
+    await SecureStore.deleteItemAsync("refresh_token");
   },
 
   get access() {
@@ -135,9 +126,7 @@ export const tokenStore = {
 
 /* ---------- SESSION EXPIRATION ---------- */
 
-export function setSessionExpiredHandler(
-  handler: (() => void) | null
-) {
+export function setSessionExpiredHandler(handler: (() => void) | null) {
   sessionExpiredHandler = handler;
 }
 
@@ -152,19 +141,14 @@ async function expireSession() {
 /* ---------- REQUEST OPTIONS ---------- */
 
 export interface RequestOptions {
-  method?:
-    | "GET"
-    | "POST"
-    | "PUT"
-    | "PATCH"
-    | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
   body?: unknown;
   form?: FormData;
   auth?: boolean;
   retry?: boolean;
   signal?: AbortSignal;
-  service?: "account" | "listing";
+  service?: "account" | "listing" | "chat";
 }
 
 /* ---------- TOKEN REFRESH ---------- */
@@ -190,52 +174,36 @@ export async function refreshTokens(): Promise<boolean> {
     };
 
     if (accessToken) {
-      headers.Authorization =
-        `Bearer ${accessToken}`;
+      headers.Authorization = `Bearer ${accessToken}`;
     }
 
     let response: Response;
 
     try {
-      response = await fetch(
-        `${API_URL}/api/account/refresh`,
-        {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            refresh_token: refreshToken,
-          }),
-        }
-      );
+      response = await fetch(`${API_URL}/api/account/refresh`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          refresh_token: refreshToken,
+        }),
+      });
     } catch {
-      throw new ApiError(
-        0,
-        "Unable to connect to the account service."
-      );
+      throw new ApiError(0, "Unable to connect to the account service.");
     }
 
     // Do not clear the session for temporary server errors.
 
-    if (
-      response.status === 401 ||
-      response.status === 403
-    ) {
+    if (response.status === 401 || response.status === 403) {
       return false;
     }
 
     if (!response.ok) {
-      const data = await response
-        .json()
-        .catch(() => null);
+      const data = await response.json().catch(() => null);
 
-      throw new ApiError(
-        response.status,
-        data?.detail ?? data
-      );
+      throw new ApiError(response.status, data?.detail ?? data);
     }
 
-    const tokens =
-      (await response.json()) as Token;
+    const tokens = (await response.json()) as Token;
 
     // Do not restore tokens if the user logged out
     // while the refresh request was running.
@@ -258,59 +226,45 @@ export async function refreshTokens(): Promise<boolean> {
 
 export async function request<T>(
   path: string,
-  options: RequestOptions = {}
+  options: RequestOptions = {},
 ): Promise<T> {
   const service = options.service ?? "account";
 
-const baseUrl =
-  service === "listing"
-    ? LISTING_API_URL.trim().replace(/\/+$/, "")
-    : API_URL.trim();
+  const baseUrl = SERVICE_URLS[service].trim().replace(/\/+$/, "");
 
-if (!baseUrl) {
-  throw new ApiError(
-    0,
-    `${service === "listing" ? "Listing" : "Account"} service URL is not configured.`
-  );
-}
+  if (!baseUrl) {
+    throw new ApiError(0, `The ${service} service URL is not configured.`);
+  }
 
   const {
-  method = "GET",
-  body,
-  form,
-  auth = true,
-  retry = true,
-  signal,
-} = options;
+    method = "GET",
+    body,
+    form,
+    auth = true,
+    retry = true,
+    signal,
+  } = options;
 
-// Prevent cancelled requests from being sent.
-if (signal?.aborted) {
-  throw new ApiError(
-    0,
-    "Request cancelled."
-  );
-}
+  // Prevent cancelled requests from being sent.
+  if (signal?.aborted) {
+    throw new ApiError(0, "Request cancelled.");
+  }
 
-const headers: Record<string, string> = {
-  Accept: "application/json",
-};
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
 
   const accessToken = tokenStore.access;
 
   if (auth && accessToken) {
-    headers.Authorization =
-      `Bearer ${accessToken}`;
+    headers.Authorization = `Bearer ${accessToken}`;
   }
 
   if (body !== undefined && !form) {
-    headers["Content-Type"] =
-      "application/json";
+    headers["Content-Type"] = "application/json";
   }
 
-  let response: Pick<
-    Response,
-    "ok" | "status" | "json"
-  >;
+  let response: Pick<Response, "ok" | "status" | "json">;
 
   try {
     const url = `${baseUrl}${path}`;
@@ -327,10 +281,7 @@ const headers: Record<string, string> = {
         method,
         headers,
         signal,
-        body:
-          body !== undefined
-            ? JSON.stringify(body)
-            : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     }
   } catch (error) {
@@ -338,29 +289,20 @@ const headers: Record<string, string> = {
       throw error;
     }
 
-    throw new ApiError(
-      0,
-      "Network error. Please check your connection."
-    );
+    throw new ApiError(0, "Network error. Please check your connection.");
   }
 
   /* ---------- HANDLE EXPIRED TOKENS ---------- */
 
   /* ---------- HANDLE EXPIRED TOKENS ---------- */
 
-if (signal?.aborted) {
-  throw new ApiError(
-    0,
-    "Request cancelled."
-  );
-}
+  if (signal?.aborted) {
+    throw new ApiError(0, "Request cancelled.");
+  }
 
-if (response.status === 401 && auth) {
+  if (response.status === 401 && auth) {
     if (retry) {
-      if (
-        tokenStore.access &&
-        tokenStore.access !== accessToken
-      ) {
+      if (tokenStore.access && tokenStore.access !== accessToken) {
         return request<T>(path, {
           ...options,
           retry: false,
@@ -379,10 +321,7 @@ if (response.status === 401 && auth) {
 
     await expireSession();
 
-    throw new ApiError(
-      401,
-      "Your session has expired. Please log in again."
-    );
+    throw new ApiError(401, "Your session has expired. Please log in again.");
   }
 
   /* ---------- EMPTY RESPONSE ---------- */
@@ -393,15 +332,10 @@ if (response.status === 401 && auth) {
 
   /* ---------- PARSE RESPONSE ---------- */
 
-  const data = await response
-    .json()
-    .catch(() => null);
+  const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      data?.detail ?? data
-    );
+    throw new ApiError(response.status, data?.detail ?? data);
   }
 
   return data as T;
