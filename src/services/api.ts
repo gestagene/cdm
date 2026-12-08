@@ -1,7 +1,10 @@
 import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 
-import { ACCOUNT_API_URL } from "../constants/api";
+import {
+  ACCOUNT_API_URL,
+  LISTING_API_URL,
+} from "../constants/api";
 import type { Token } from "../types/auth";
 
 /* ---------- API CONFIGURATION ---------- */
@@ -161,6 +164,7 @@ export interface RequestOptions {
   auth?: boolean;
   retry?: boolean;
   signal?: AbortSignal;
+  service?: "account" | "listing";
 }
 
 /* ---------- TOKEN REFRESH ---------- */
@@ -256,25 +260,40 @@ export async function request<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  if (!API_URL.trim()) {
-    throw new ApiError(
-      0,
-      "Account service URL is not configured."
-    );
-  }
+  const service = options.service ?? "account";
+
+const baseUrl =
+  service === "listing"
+    ? LISTING_API_URL.trim().replace(/\/+$/, "")
+    : API_URL.trim();
+
+if (!baseUrl) {
+  throw new ApiError(
+    0,
+    `${service === "listing" ? "Listing" : "Account"} service URL is not configured.`
+  );
+}
 
   const {
-    method = "GET",
-    body,
-    form,
-    auth = true,
-    retry = true,
-    signal,
-  } = options;
+  method = "GET",
+  body,
+  form,
+  auth = true,
+  retry = true,
+  signal,
+} = options;
 
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
+// Prevent cancelled requests from being sent.
+if (signal?.aborted) {
+  throw new ApiError(
+    0,
+    "Request cancelled."
+  );
+}
+
+const headers: Record<string, string> = {
+  Accept: "application/json",
+};
 
   const accessToken = tokenStore.access;
 
@@ -294,7 +313,7 @@ export async function request<T>(
   >;
 
   try {
-    const url = `${API_URL}${path}`;
+    const url = `${baseUrl}${path}`;
 
     if (form) {
       response = await expoFetch(url, {
@@ -327,7 +346,16 @@ export async function request<T>(
 
   /* ---------- HANDLE EXPIRED TOKENS ---------- */
 
-  if (response.status === 401 && auth) {
+  /* ---------- HANDLE EXPIRED TOKENS ---------- */
+
+if (signal?.aborted) {
+  throw new ApiError(
+    0,
+    "Request cancelled."
+  );
+}
+
+if (response.status === 401 && auth) {
     if (retry) {
       if (
         tokenStore.access &&
