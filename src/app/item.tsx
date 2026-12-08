@@ -1,10 +1,8 @@
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   ActivityIndicator,
+  Alert,
   Image,
   View,
   Text,
@@ -13,15 +11,14 @@ import {
   ScrollView,
   TextInput,
 } from "react-native";
-
-import {
-  useLocalSearchParams,
-  router,
-} from "expo-router";
-
+import { useLocalSearchParams, router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
+
+import { chatApi, ApiError } from "@/services/chat";
+import { useAuth } from "@/hooks/useAuth";
+import { isVerified } from "@/utils/verification";
 
 import { colors } from "../constants/theme";
 
@@ -35,12 +32,12 @@ import {
   formatPrice,
 } from "../services/listingService";
 
+// Local fallback so this file compiles even if the theme has no `error` key.
+const ERROR_COLOR = "#EF4444";
+
 /* ---------- Condition Colors ---------- */
 
-const CONDITION_COLORS: Record<
-  Condition,
-  { bg: string; fg: string }
-> = {
+const CONDITION_COLORS: Record<Condition, { bg: string; fg: string }> = {
   New: {
     bg: "#D9F7E2",
     fg: "#0B5A2B",
@@ -69,43 +66,35 @@ export default function ItemScreen() {
     id?: string;
   }>();
 
-  return (
-    <ItemContent
-      key={id ?? "missing"}
-      id={id}
-    />
-  );
+  return <ItemContent key={id ?? "missing"} id={id} />;
 }
 
 /* ---------- Item Content ---------- */
 
-function ItemContent({
-  id,
-}: {
-  id?: string;
-}) {
-  const [search, setSearch] =
-    useState("");
+function ItemContent({ id }: { id?: string }) {
+  const { user } = useAuth();
 
-  const [listing, setListing] =
-    useState<ListingDetails | null>(null);
+  const [search, setSearch] = useState("");
 
-  const [loading, setLoading] =
-    useState(Boolean(id));
+  const [listing, setListing] = useState<ListingDetails | null>(null);
 
-  const [error, setError] =
-    useState<string | null>(
-      id ? null : "Invalid listing ID."
-    );
+  const [loading, setLoading] = useState(Boolean(id));
 
-  const [retryCount, setRetryCount] =
-    useState(0);
+  const [error, setError] = useState<string | null>(
+    id ? null : "Invalid listing ID.",
+  );
 
-  const [imageIndex, setImageIndex] =
-    useState(0);
+  const [retryCount, setRetryCount] = useState(0);
 
-  const [failedImages, setFailedImages] =
-    useState<string[]>([]);
+  const [imageIndex, setImageIndex] = useState(0);
+
+  const [failedImages, setFailedImages] = useState<string[]>([]);
+
+  // Chat-start state is separate from `error` so a failed "Message" tap
+  // never replaces the whole listing with the "Unable to load" screen.
+  const [starting, setStarting] = useState(false);
+
+  const [actionError, setActionError] = useState<string | null>(null);
 
   /* ---------- Fetch Product ---------- */
 
@@ -114,18 +103,13 @@ function ItemContent({
       return;
     }
 
-    const controller =
-      new AbortController();
+    const controller = new AbortController();
 
     const listingId = id;
 
     async function loadProduct() {
       try {
-        const product =
-          await getListingDetails(
-            listingId,
-            controller.signal
-          );
+        const product = await getListingDetails(listingId, controller.signal);
 
         if (controller.signal.aborted) {
           return;
@@ -141,9 +125,7 @@ function ItemContent({
         }
 
         setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load product."
+          err instanceof Error ? err.message : "Unable to load product.",
         );
       } finally {
         if (!controller.signal.aborted) {
@@ -167,9 +149,7 @@ function ItemContent({
     setError(null);
     setLoading(true);
 
-    setRetryCount(
-      (current) => current + 1
-    );
+    setRetryCount((current) => current + 1);
   };
 
   /* ---------- Search Navigation ---------- */
@@ -191,30 +171,69 @@ function ItemContent({
     }
   };
 
+  /* ---------- Message Seller ---------- */
+
+  const handleMessage = async () => {
+    if (!listing || starting) {
+      return;
+    }
+
+    // UX gate only. The backend still enforces verification with a 403.
+    if (!isVerified(user)) {
+      Alert.alert(
+        "Verification required",
+        "Please verify your student ID or institutional email to message sellers.",
+        [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Verify",
+            onPress: () => router.push("/verification"),
+          },
+        ],
+      );
+      return;
+    }
+
+    setStarting(true);
+    setActionError(null);
+
+    try {
+      const conversation = await chatApi.startConversation(listing.id);
+
+      router.push({
+        pathname: "/(tabs)/messages",
+        params: { conversationId: conversation.id },
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.cause === "verification_required") {
+        router.push("/verification");
+      } else if (err instanceof ApiError) {
+        setActionError(err.message);
+      } else {
+        setActionError("Couldn't open chat. Please try again.");
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
+
   /* ---------- Product Information ---------- */
 
-  const productCondition =
-    listing
-      ? formatCondition(listing.condition)
-      : "Good";
+  const productCondition = listing
+    ? formatCondition(listing.condition)
+    : "Good";
 
-  const badge =
-    CONDITION_COLORS[productCondition];
+  const badge = CONDITION_COLORS[productCondition] ?? CONDITION_COLORS.Good;
 
-  const images = [
-    ...(listing?.images ?? []),
-  ].sort(
-    (a, b) => a.position - b.position
+  const images = [...(listing?.images ?? [])].sort(
+    (a, b) => a.position - b.position,
   );
 
-  const currentImage =
-    images[imageIndex];
+  const currentImage = images[imageIndex];
 
   const showImage =
     Boolean(currentImage?.url) &&
-    !failedImages.includes(
-      currentImage?.url ?? ""
-    );
+    !failedImages.includes(currentImage?.url ?? "");
 
   /* ---------- UI ---------- */
 
@@ -224,31 +243,22 @@ function ItemContent({
 
       {/* Marketplace Header */}
 
-      <SafeAreaView
-        edges={["top"]}
-        style={styles.header}
-      >
-        <Text style={styles.headerTitle}>
-          Colegio De Marketplace
-        </Text>
+      <SafeAreaView edges={["top"]} style={styles.header}>
+        <Text style={styles.headerTitle}>Colegio De Marketplace</Text>
 
         <View style={styles.searchBar}>
           <Pressable
             onPress={handleSearch}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
           >
-            <Ionicons
-              name="search-outline"
-              size={20}
-              color={colors.text}
-            />
+            <Ionicons name="search-outline" size={20} color={colors.text} />
           </Pressable>
 
           <TextInput
             style={styles.searchInput}
             placeholder="Search NSTP Uniform..."
-            placeholderTextColor={
-              colors.textMuted
-            }
+            placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
             onSubmitEditing={handleSearch}
@@ -263,12 +273,10 @@ function ItemContent({
         <Pressable
           style={styles.backButton}
           onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
-          <Ionicons
-            name="chevron-back"
-            size={22}
-            color={colors.text}
-          />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
       </View>
 
@@ -276,14 +284,9 @@ function ItemContent({
 
       {loading ? (
         <View style={styles.stateContainer}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.stateText}>
-            Loading product...
-          </Text>
+          <Text style={styles.stateText}>Loading product...</Text>
         </View>
       ) : error || !listing ? (
         <View style={styles.stateContainer}>
@@ -293,40 +296,26 @@ function ItemContent({
             color={colors.textMuted}
           />
 
-          <Text style={styles.stateTitle}>
-            Unable to load product
-          </Text>
+          <Text style={styles.stateTitle}>Unable to load product</Text>
 
           <Text style={styles.stateText}>
-            {error ??
-              "Product not available."}
+            {error ?? "Product not available."}
           </Text>
 
           {id && (
-            <Pressable
-              style={styles.retryButton}
-              onPress={retry}
-            >
-              <Text style={styles.retryText}>
-                Try Again
-              </Text>
+            <Pressable style={styles.retryButton} onPress={retry}>
+              <Text style={styles.retryText}>Try Again</Text>
             </Pressable>
           )}
         </View>
       ) : (
         <ScrollView
-          showsVerticalScrollIndicator={
-            false
-          }
-          contentContainerStyle={
-            styles.scrollContent
-          }
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
         >
           {/* Product Images */}
 
-          <View
-            style={styles.imageContainer}
-          >
+          <View style={styles.imageContainer}>
             {showImage && currentImage ? (
               <Image
                 source={{
@@ -335,27 +324,14 @@ function ItemContent({
                 style={styles.image}
                 resizeMode="contain"
                 onError={() => {
-                  setFailedImages(
-                    (current) => [
-                      ...current,
-                      currentImage.url,
-                    ]
-                  );
+                  setFailedImages((current) => [...current, currentImage.url]);
                 }}
               />
             ) : (
               <>
-                <Ionicons
-                  name="image-outline"
-                  size={48}
-                  color="#C5C5C5"
-                />
+                <Ionicons name="image-outline" size={48} color="#C5C5C5" />
 
-                <Text
-                  style={
-                    styles.imagePlaceholderText
-                  }
-                >
+                <Text style={styles.imagePlaceholderText}>
                   Product Image Unavailable
                 </Text>
               </>
@@ -366,79 +342,48 @@ function ItemContent({
             {imageIndex > 0 && (
               <Pressable
                 accessibilityLabel="Previous image"
-                style={[
-                  styles.imageArrow,
-                  styles.previousArrow,
-                ]}
+                style={[styles.imageArrow, styles.previousArrow]}
                 onPress={() =>
-                  setImageIndex(
-                    (current) =>
-                      Math.max(
-                        0,
-                        current - 1
-                      )
-                  )
+                  setImageIndex((current) => Math.max(0, current - 1))
                 }
               >
-                <Ionicons
-                  name="chevron-back"
-                  size={22}
-                  color="#333333"
-                />
+                <Ionicons name="chevron-back" size={22} color="#333333" />
               </Pressable>
             )}
 
             {/* Next Image */}
 
-            {imageIndex <
-              images.length - 1 && (
+            {imageIndex < images.length - 1 && (
               <Pressable
                 accessibilityLabel="Next image"
-                style={[
-                  styles.imageArrow,
-                  styles.nextArrow,
-                ]}
+                style={[styles.imageArrow, styles.nextArrow]}
                 onPress={() =>
-                  setImageIndex(
-                    (current) =>
-                      Math.min(
-                        images.length - 1,
-                        current + 1
-                      )
+                  setImageIndex((current) =>
+                    Math.min(images.length - 1, current + 1),
                   )
                 }
               >
-                <Ionicons
-                  name="chevron-forward"
-                  size={22}
-                  color="#333333"
-                />
+                <Ionicons name="chevron-forward" size={22} color="#333333" />
               </Pressable>
             )}
 
             {/* Image Pagination */}
 
             {images.length > 1 && (
-              <View
-                style={styles.pagination}
-              >
-                {images.map(
-                  (image, index) => (
-                    <Pressable
-                      key={`${image.position}-${index}`}
-                      accessibilityLabel={`Show image ${index + 1}`}
-                      onPress={() =>
-                        setImageIndex(index)
-                      }
-                      style={
-                        index === imageIndex
-                          ? styles.activeDot
-                          : styles.inactiveDot
-                      }
-                      hitSlop={8}
-                    />
-                  )
-                )}
+              <View style={styles.pagination}>
+                {images.map((image, index) => (
+                  <Pressable
+                    key={`${image.position}-${index}`}
+                    accessibilityLabel={`Show image ${index + 1}`}
+                    onPress={() => setImageIndex(index)}
+                    style={
+                      index === imageIndex
+                        ? styles.activeDot
+                        : styles.inactiveDot
+                    }
+                    hitSlop={8}
+                  />
+                ))}
               </View>
             )}
           </View>
@@ -447,29 +392,20 @@ function ItemContent({
 
           <View style={styles.productInfo}>
             <Text style={styles.price}>
-              {"\u20B1"}{" "}
-              {formatPrice(listing.price)}
+              {"\u20B1"} {formatPrice(listing.price)}
             </Text>
 
-            <Text style={styles.title}>
-              {listing.title}
-            </Text>
+            <Text style={styles.title}>{listing.title}</Text>
 
             <View
               style={[
                 styles.badge,
                 {
-                  backgroundColor:
-                    badge.bg,
+                  backgroundColor: badge.bg,
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.badgeText,
-                  { color: badge.fg },
-                ]}
-              >
+              <Text style={[styles.badgeText, { color: badge.fg }]}>
                 {productCondition}
               </Text>
             </View>
@@ -479,28 +415,27 @@ function ItemContent({
 
           <View style={styles.actionRow}>
             <Pressable
-              style={styles.messageButton}
-              onPress={() =>
-                router.push(
-                  "/(tabs)/messages"
-                )
-              }
+              style={[
+                styles.messageButton,
+                starting && styles.messageButtonBusy,
+              ]}
+              onPress={() => void handleMessage()}
+              disabled={starting}
+              accessibilityRole="button"
+              accessibilityLabel="Message seller"
             >
-              <Text
-                style={styles.messageText}
-              >
-                Message
-              </Text>
+              {starting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.messageText}>Message</Text>
+              )}
             </Pressable>
 
             <Pressable
               style={styles.moreButton}
-              onPress={() =>
-                console.log(
-                  "More options for:",
-                  listing.id
-                )
-              }
+              onPress={() => console.log("More options for:", listing.id)}
+              accessibilityRole="button"
+              accessibilityLabel="More options"
             >
               <Ionicons
                 name="ellipsis-vertical"
@@ -510,29 +445,32 @@ function ItemContent({
             </Pressable>
           </View>
 
+          {actionError && <Text style={styles.actionError}>{actionError}</Text>}
+          {/*Seller Info */}
+          <View style={styles.sellerSection}>
+            <Text style={styles.sectionTitle}>Seller Information</Text>
+
+            <View style={styles.sellerRow}>
+              <View style={styles.sellerAvatar}>
+                <Ionicons name="person" size={18} color={colors.textMuted} />
+              </View>
+
+              <Text style={styles.sellerName}>
+                {listing.seller_name || "Unknown seller"}
+              </Text>
+            </View>
+          </View>
           {/* Product Details */}
+          <View></View>
+          <View style={styles.detailsSection}>
+            <Text style={styles.detailsTitle}>Details</Text>
 
-          <View
-            style={styles.detailsSection}
-          >
-            <Text
-              style={styles.detailsTitle}
-            >
-              Details
-            </Text>
-
-            <Text
-              style={styles.description}
-            >
-              {listing.description ||
-                "No description available."}
+            <Text style={styles.description}>
+              {listing.description || "No description available."}
             </Text>
 
             <Text style={styles.category}>
-              Category:{" "}
-              {formatCategory(
-                listing.category
-              )}
+              Category: {formatCategory(listing.category)}
             </Text>
           </View>
         </ScrollView>
@@ -675,7 +613,7 @@ const styles = StyleSheet.create({
 
   title: {
     fontSize: 16,
-    fontWeight: "700",
+    fontWeight: "bold",
     color: colors.text,
   },
 
@@ -688,7 +626,7 @@ const styles = StyleSheet.create({
   },
 
   badgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "600",
   },
 
@@ -709,11 +647,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
 
+  messageButtonBusy: {
+    opacity: 0.7,
+  },
+
   messageText: {
     color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.5,
+    fontSize: 16,
+    fontWeight: "bold",
   },
 
   moreButton: {
@@ -723,6 +664,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
 
+  actionError: {
+    color: ERROR_COLOR,
+    fontSize: 12,
+    textAlign: "center",
+    paddingHorizontal: 16,
+    marginTop: 8,
+  },
+
   detailsSection: {
     paddingHorizontal: 16,
     marginTop: 18,
@@ -730,20 +679,20 @@ const styles = StyleSheet.create({
   },
 
   detailsTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontStyle: "italic",
-    fontWeight: "500",
+    fontWeight: "bold",
     color: colors.text,
   },
 
   description: {
-    fontSize: 12,
+    fontSize: 14,
     color: colors.text,
     lineHeight: 19,
   },
 
   category: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.textMuted,
     marginTop: 5,
   },
@@ -780,5 +729,38 @@ const styles = StyleSheet.create({
     color: colors.textGreenBg,
     fontSize: 13,
     fontWeight: "600",
+  },
+  sellerSection: {
+    paddingHorizontal: 16,
+    marginTop: 18,
+    gap: 8,
+  },
+
+  sectionTitle: {
+    fontSize: 14,
+    fontStyle: "italic",
+    fontWeight: "bold",
+    color: colors.text,
+  },
+
+  sellerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  sellerAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#E8E8E8",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  sellerName: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.text,
   },
 });
