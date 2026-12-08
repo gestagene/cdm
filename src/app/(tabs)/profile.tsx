@@ -38,8 +38,7 @@ import type {
 type Screen =
   | "profile"
   | "edit"
-  | "saved"
-  | "listed";
+  | "saved";
 
 /* ---------- SCREEN TITLES ---------- */
 
@@ -49,7 +48,6 @@ const titles: Record<
 > = {
   edit: "Edit Profile",
   saved: "Saved Items",
-  listed: "Listed Items",
 };
 
 /* ---------- PROFILE SCREEN ---------- */
@@ -252,7 +250,7 @@ const idBadgeBackground =
   const menu = [
     {
       label: "My Listings",
-      onPress: () => setScreen("listed"),
+      onPress: () => router.push("/my-listings"),
     },
     {
       label: "Saved Items",
@@ -273,6 +271,7 @@ const idBadgeBackground =
       danger: true,
     },
   ];
+
 
   /* ---------- USER INTERFACE ---------- */
 
@@ -545,28 +544,6 @@ const idBadgeBackground =
           <Text style={styles.emptyText}>
             Saved item integration is not yet
             available.
-          </Text>
-        </View>
-      )}
-
-      {/* ---------- MY LISTINGS ---------- */}
-
-      {screen === "listed" && (
-        <View style={styles.emptyContainer}>
-          <Ionicons
-            name="pricetags-outline"
-            size={48}
-            color={colors.textMuted}
-          />
-
-          <Text style={styles.emptyTitle}>
-            My Listings
-          </Text>
-
-          <Text style={styles.emptyText}>
-            Your personal listings will appear
-            here after the Sell feature is
-            integrated.
           </Text>
         </View>
       )}

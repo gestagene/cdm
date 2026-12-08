@@ -95,6 +95,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="item" />
         <Stack.Screen name="verification" />
+        <Stack.Screen name="my-listings" />
       </Stack.Protected>
     </Stack>
   );
