@@ -96,6 +96,7 @@ function RootNavigator() {
         <Stack.Screen name="item" />
         <Stack.Screen name="verification" />
         <Stack.Screen name="my-listings" />
+        <Stack.Screen name="edit-listing" />
       </Stack.Protected>
     </Stack>
   );
