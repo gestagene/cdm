@@ -35,11 +35,16 @@
           "cameraPermission": "Allow CDM to access your camera for student verification."
         }
       ],
+      [
+        "expo-build-properties",
+        { "android": { "usesCleartextTraffic": true } }
+      ],
       "expo-secure-store",
       ["./plugins/withFirebaseBom.js", { "bom": "34.19.0" }],
       "@react-native-firebase/app",
       "@react-native-firebase/auth"
     ],
+
     "extra": {
       "router": {
         "asyncRoutes": {
