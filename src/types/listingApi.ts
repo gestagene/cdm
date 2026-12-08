@@ -4,6 +4,14 @@ export type APICondition =
   | "good"
   | "fair";
 
+export type ListingStatus =
+  | "pending"
+  | "active"
+  | "rejected"
+  | "sold"
+  | "removed"
+  | "needs_review";
+
 export interface ListingSummary {
   id: string;
   title: string;
@@ -38,7 +46,7 @@ export interface ListingDetails {
 /* ---------- OWNER LISTING RESPONSE ---------- */
 
 export interface ListingOwner extends ListingDetails {
-  status: string;
+  status: ListingStatus | (string & Record<never, never>);
   reject_reason: string | null;
   created_at: string;
 }

@@ -1,6 +1,8 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -21,6 +23,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import {
   router,
+  useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
 
@@ -108,6 +111,11 @@ export default function HomeScreen() {
       sequence: 0,
     });
 
+  const hasFocused = useRef(false);
+
+  const requestController =
+    useRef<AbortController | null>(null);
+
   /* ---------- Receive Search ---------- */
 
   if (searchParam !== previousSearchParam) {
@@ -119,20 +127,104 @@ export default function HomeScreen() {
     }
   }
 
+  /* ---------- Refresh on Screen Focus ---------- */
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocused.current) {
+        hasFocused.current = true;
+        return;
+      }
+
+      let cancelled = false;
+
+      void Promise.resolve().then(() => {
+        if (cancelled) {
+          return;
+        }
+
+        // Cancel any previous listing request.
+
+        requestController.current?.abort();
+
+        // Clear stale listings so sold products
+        // are not displayed while refreshing.
+
+        setItems([]);
+        setNextCursor(null);
+        setLoading(true);
+        setError(null);
+
+        // Reload from the first page.
+
+        setRequest((current) => ({
+          cursor: null,
+          mode: "refresh",
+          sequence: current.sequence + 1,
+        }));
+      });
+
+      return () => {
+        cancelled = true;
+      };
+    }, [])
+  );
+
   /* ---------- Fetch Listings ---------- */
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
+
+    requestController.current = controller;
 
     async function loadListings() {
+      let timeoutId:
+        | ReturnType<typeof setTimeout>
+        | undefined;
+
+      let timedOut = false;
+
       try {
-        const result = await getListings(
-          request.cursor,
-          controller.signal
+        const timeout = new Promise<never>(
+          (_, reject) => {
+            timeoutId = setTimeout(() => {
+              timedOut = true;
+
+              reject(
+                new Error(
+                  "The listing request timed out. Please try again."
+                )
+              );
+
+              controller.abort();
+            }, 20_000);
+          }
         );
 
-        if (controller.signal.aborted) {
+        const result = await Promise.race([
+          getListings(
+            request.cursor,
+            controller.signal
+          ),
+          timeout,
+        ]);
+
+        if (
+          controller.signal.aborted ||
+          requestController.current !==
+            controller
+        ) {
           return;
+        }
+
+        if (
+          !result ||
+          !Array.isArray(result.items)
+        ) {
+          throw new Error(
+            "Invalid response from the listing service."
+          );
         }
 
         setItems((current) => {
@@ -151,13 +243,25 @@ export default function HomeScreen() {
             merged.set(item.id, item);
           }
 
-          return Array.from(merged.values());
+          return Array.from(
+            merged.values()
+          );
         });
 
         setNextCursor(result.next_cursor);
         setError(null);
       } catch (err) {
-        if (controller.signal.aborted) {
+        if (
+          requestController.current !==
+          controller
+        ) {
+          return;
+        }
+
+        if (
+          controller.signal.aborted &&
+          !timedOut
+        ) {
           return;
         }
 
@@ -167,15 +271,34 @@ export default function HomeScreen() {
             : "Unable to load listings."
         );
       } finally {
-        if (!controller.signal.aborted) {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId);
+        }
+
+        if (
+          requestController.current ===
+            controller &&
+          (!controller.signal.aborted ||
+            timedOut)
+        ) {
           setLoading(false);
+          requestController.current = null;
         }
       }
     }
 
     void loadListings();
 
-    return () => controller.abort();
+    return () => {
+      if (
+        requestController.current ===
+        controller
+      ) {
+        requestController.current = null;
+      }
+
+      controller.abort();
+    };
   }, [request]);
 
   /* ---------- Load / Refresh / Retry ---------- */
@@ -252,7 +375,8 @@ export default function HomeScreen() {
           .includes(query);
 
       return (
-        matchesCategory && matchesSearch
+        matchesCategory &&
+        matchesSearch
       );
     });
   }, [items, search, category]);
@@ -384,7 +508,7 @@ export default function HomeScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      {/* Header */}
+      {/* ---------- Header ---------- */}
 
       <SafeAreaView
         edges={["top"]}
@@ -414,17 +538,22 @@ export default function HomeScreen() {
         </View>
       </SafeAreaView>
 
-      {/* Category Filters */}
+      {/* ---------- Category Filters ---------- */}
 
       <View style={styles.categorySection}>
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
+          showsHorizontalScrollIndicator={
+            false
+          }
           style={styles.categoryScroller}
-          contentContainerStyle={styles.chipRow}
+          contentContainerStyle={
+            styles.chipRow
+          }
         >
           {CATEGORIES.map((item) => {
-            const active = item === category;
+            const active =
+              item === category;
 
             return (
               <Pressable
@@ -432,9 +561,14 @@ export default function HomeScreen() {
                 onPress={() =>
                   setCategory(item)
                 }
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: active,
+                }}
                 style={[
                   styles.chip,
-                  active && styles.chipActive,
+                  active &&
+                    styles.chipActive,
                 ]}
               >
                 <Text
@@ -452,7 +586,7 @@ export default function HomeScreen() {
         </ScrollView>
       </View>
 
-      {/* Listings Grid */}
+      {/* ---------- Listings Grid ---------- */}
 
       <FlatList
         style={styles.listViewport}
