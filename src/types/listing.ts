@@ -6,6 +6,7 @@ interface Media {
 
 export interface Listing {
   id: string;
+  seller_name: string;
   title: string;
   price: number;
   description: string;
@@ -27,3 +28,13 @@ export type Category =
   | "Essentials"
   | "Others";
 export type Status = "Available" | "Sold" | "Archived";
+
+export interface ListingSummary {
+  id: string;
+  title: string;
+  price: number;
+  category: Category;
+  condition: Condition;
+  posted_at: Date;
+  cover_url: Media[];
+}

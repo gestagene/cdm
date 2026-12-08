@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TextInput,
-  Image,
   ScrollView,
   FlatList,
   TouchableOpacity,
@@ -11,81 +10,52 @@ import {
   StatusBar,
   BackHandler,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-
-// Same colors as the team's theme file.
-// If you want to use the team's file instead, delete this block and add:
-//   import { colors } from '@/constants/theme';
-const colors = {
-  primary: "#026636",
-  background: "#FFFFFF",
-  surface: "#F3F4F6",
-  text: "#111827",
-  textGreenBg: "#FFFFFF",
-  textMuted: "#737373",
-  border: "#EBEBEB",
-  success: "#10B981",
-  error: "#EF4444",
-};
-
+import { RequireVerified } from "@/components/RequireVerified";
+import type { Message, Conversation } from "@/types/chat";
+import { useInbox } from "@/hooks/useInbox";
+import { useConversation } from "@/hooks/useConversation";
+import { useAuth } from "@/hooks/useAuth";
+import { colors } from "@/constants/theme";
+import { useLocalSearchParams, router } from "expo-router";
+import { Alert } from "react-native";
+import { ApiError } from "@/services/chat";
 // =====================================================================
-// 1. DATA MODEL
+// 1. TYPES + CATEGORIES
 // =====================================================================
 
-// The name used for messages that YOU send.
-// Later, replace this with the logged-in user's name.
-const CURRENT_USER = "You";
-
-type Message = {
-  id: string;
-  sender: string; // Sender
-  message: string; // Message
-  date: string; // Date (ISO string)
-  unread: boolean; // Unread: true / false
-};
-
-// The items this app focuses on
+// If "@/types/listing" already exports this list, import it instead
+// and delete these two lines.
 const CATEGORIES = [
-  "PE Shirt",
-  "NSTP Shirt",
-  "School Pants",
-  "PE Pants",
+  "All",
+  "Uniforms",
+  "Books",
+  "Supplies",
+  "Merch",
+  "Electronics",
+  "Arts",
+  "Essentials",
+  "Others",
 ] as const;
 type Category = (typeof CATEGORIES)[number];
 
-type Product = {
-  category: Category; // used by the category filter
-  title: string; // "PE Shirt, Size M"
-  price: number; // 1071
-  condition: string; // "Used - Good"
-  image?: string; // optional image URL
-};
+// Backend has no category field yet, so derive it from the listing title
+// (e.g. "PE Shirt, Size M")
+const categoryOf = (title: string): Category | null =>
+  CATEGORIES.find((c) => title.toLowerCase().includes(c.toLowerCase())) ?? null;
 
-type Conversation = {
-  id: string;
-  name: string; // the person you are chatting with
-  course: string; // "BSIT"
-  product?: Product; // the item they are asking about / ordering
-  messages: Message[];
-};
+type ChatItem =
+  | { type: "date"; id: string; label: string }
+  | { type: "message"; id: string; message: Message };
 
 // =====================================================================
 // 2. HELPERS
 // =====================================================================
-
-const lastMessage = (c: Conversation): Message | undefined =>
-  c.messages[c.messages.length - 1];
-
-// A conversation is "unread" if the OTHER person sent a message you haven't read
-const hasUnread = (c: Conversation): boolean =>
-  c.messages.some((m) => m.unread && m.sender !== CURRENT_USER);
-
-function formatPrice(n: number): string {
-  return "₱" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
 
 // "10:45 AM"
 function formatTime(iso: string): string {
@@ -138,252 +108,99 @@ function listTime(iso: string): string {
   return dayLabel(iso);
 }
 
-// =====================================================================
-// 3. SAMPLE DATA (replace with your backend later)
-// =====================================================================
-
-const minutesAgo = (n: number) =>
-  new Date(Date.now() - n * 60000).toISOString();
-
-const yesterdayAt = (h: number, m = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  d.setHours(h, m, 0, 0);
-  return d.toISOString();
-};
-
-const SAMPLE_CONVERSATIONS: Conversation[] = [
-  {
-    id: "1",
-    name: "Gene Brian Gesta",
-    course: "BSIT",
-    product: {
-      category: "NSTP Shirt",
-      title: "NSTP Shirt, Size L",
-      price: 250,
-      condition: "Used - Good",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "Gene Brian Gesta",
-        message: "Is the NSTP shirt still available?",
-        date: minutesAgo(2),
-        unread: true,
-      },
-    ],
-  },
-  {
-    id: "2",
-    name: "Sherlyn Dablo",
-    course: "BSIT",
-    product: {
-      category: "PE Pants",
-      title: "PE Pants, Size M",
-      price: 300,
-      condition: "Like New",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "Sherlyn Dablo",
-        message: "I'll take it",
-        date: minutesAgo(60),
-        unread: true,
-      },
-    ],
-  },
-  {
-    id: "3",
-    name: "John Earl Abanilla",
-    course: "BSIT",
-    product: {
-      category: "School Pants",
-      title: "School Pants, Size 32",
-      price: 400,
-      condition: "Used - Fair",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "John Earl Abanilla",
-        message: "Is the waist really size 32?",
-        date: yesterdayAt(20, 10),
-        unread: false,
-      },
-    ],
-  },
-  {
-    id: "4",
-    name: "Henry James Vargas",
-    course: "BSIT",
-    product: {
-      category: "PE Shirt",
-      title: "PE Shirt, Size L",
-      price: 350,
-      condition: "Used - Good",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "Henry James Vargas",
-        message: "Would you do 250?",
-        date: yesterdayAt(19, 20),
-        unread: false,
-      },
-    ],
-  },
-  {
-    id: "5",
-    name: "Mark Joshua Jacob",
-    course: "BSIT",
-    product: {
-      category: "PE Shirt",
-      title: "PE Shirt, Size M",
-      price: 350,
-      condition: "Used - Good",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: CURRENT_USER,
-        message: "Boss last price?",
-        date: yesterdayAt(18, 0),
-        unread: false,
-      },
-      {
-        id: "b",
-        sender: "Mark Joshua Jacob",
-        message: "300 na lang po",
-        date: yesterdayAt(18, 5),
-        unread: false,
-      },
-    ],
-  },
-  {
-    id: "6",
-    name: "Joash Gabriel Mendoza",
-    course: "BSIT",
-    product: {
-      category: "NSTP Shirt",
-      title: "NSTP Shirt, Size S",
-      price: 200,
-      condition: "Used - Good",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "Joash Gabriel Mendoza",
-        message: "Pwede po ba meet up bukas?",
-        date: yesterdayAt(17, 45),
-        unread: false,
-      },
-    ],
-  },
-  {
-    id: "7",
-    name: "John Paul Labaguis",
-    course: "BSIT",
-    product: {
-      category: "School Pants",
-      title: "School Pants, Size 30",
-      price: 380,
-      condition: "Like New",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "John Paul Labaguis",
-        message: "Hi po",
-        date: yesterdayAt(16, 30),
-        unread: true,
-      },
-    ],
-  },
-  {
-    id: "8",
-    name: "Angelo Ramirez",
-    course: "BSIT",
-    product: {
-      category: "PE Pants",
-      title: "PE Pants, Size L",
-      price: 320,
-      condition: "Used - Good",
-    },
-    messages: [
-      {
-        id: "a",
-        sender: "Angelo Ramirez",
-        message: "Available pa po ba ang PE pants?",
-        date: yesterdayAt(15, 10),
-        unread: false,
-      },
-    ],
-  },
-];
+// Tracks whether the on-screen keyboard is open
+function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const showEvt =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvt, () => setOpen(true));
+    const hide = Keyboard.addListener(hideEvt, () => setOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return open;
+}
 
 // =====================================================================
-// 4. COMPONENTS
+// 3. COMPONENTS
 // =====================================================================
 
 // ---- MessageBubble: one chat message --------------------------------
-// Usage: <MessageBubble message={item} />
-function MessageBubble({ message }: { message: Message }) {
-  const isMine = message.sender === CURRENT_USER;
+function MessageBubble({
+  message,
+  myId,
+  otherName,
+}: {
+  message: Message;
+  myId: string;
+  otherName: string;
+}) {
+  const isMine = message.sender_id === myId;
+  const [showTime, setShowTime] = useState(false);
   return (
     <View style={[bubble.wrap, isMine ? bubble.right : bubble.left]}>
-      <View style={[bubble.box, isMine ? bubble.boxMine : bubble.boxTheirs]}>
+      {!isMine && <Text style={bubble.name}>{otherName}</Text>}
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => setShowTime((v) => !v)}
+        style={[bubble.box, isMine ? bubble.boxMine : bubble.boxTheirs]}
+      >
         <Text
           style={[bubble.text, isMine ? bubble.textMine : bubble.textTheirs]}
         >
-          {message.message}
+          {message.text}
         </Text>
-      </View>
-      <Text style={bubble.time}>{formatTime(message.date)}</Text>
+      </TouchableOpacity>
+      {showTime && (
+        <Text style={bubble.time}>{formatTime(message.created_at)}</Text>
+      )}
     </View>
   );
 }
 
 // ---- ProductCard: the item they are ordering ------------------------
-// Usage: <ProductCard product={conversation.product} />
-function ProductCard({ product }: { product: Product }) {
+function ProductCard({
+  title,
+  coverUrl,
+}: {
+  title: string;
+  coverUrl?: string | null;
+}) {
   return (
     <View style={card.card}>
-      {product.image ? (
-        <Image source={{ uri: product.image }} style={card.image} />
+      {coverUrl ? (
+        <Image
+          source={{ uri: coverUrl }}
+          style={card.image}
+          resizeMode="cover"
+        />
       ) : (
         <View style={[card.image, card.imagePlaceholder]} />
       )}
       <View style={card.info}>
-        <Text style={card.price}>{formatPrice(product.price)}</Text>
-        <Text style={card.title} numberOfLines={1}>
-          {product.title}
+        <Text style={card.title} numberOfLines={2}>
+          {title}
         </Text>
-        <View style={card.badge}>
-          <Text style={card.badgeText}>{product.condition}</Text>
-        </View>
       </View>
     </View>
   );
 }
 
 // ---- ConversationItem: one row in the list --------------------------
-// Usage: <ConversationItem conversation={item} onPress={() => open(item.id)} />
 function ConversationItem({
-  conversation,
+  conversation: c,
+  unread,
   onPress,
 }: {
   conversation: Conversation;
+  unread: boolean;
   onPress: () => void;
 }) {
-  const last = lastMessage(conversation);
-  const unread = hasUnread(conversation);
-  const preview = last
-    ? last.sender === CURRENT_USER
-      ? `You: ${last.message}`
-      : last.message
-    : "";
-
   return (
     <TouchableOpacity style={item.row} activeOpacity={0.6} onPress={onPress}>
       <View style={item.avatar} />
@@ -392,38 +209,46 @@ function ConversationItem({
           style={[item.name, unread ? item.bold : item.muted]}
           numberOfLines={1}
         >
-          {conversation.name}
+          {c.listing_title}
         </Text>
         <Text
           style={[item.preview, unread ? item.bold : item.muted]}
           numberOfLines={1}
         >
-          {preview}
+          {c.last_message ?? ""}
         </Text>
       </View>
       <View style={item.meta}>
-        <Text style={item.time}>{last ? listTime(last.date) : ""}</Text>
+        <Text style={item.time}>{listTime(c.last_message_at)}</Text>
         {unread && <View style={item.dot} />}
       </View>
-      {conversation.product?.image ? (
-        <Image
-          source={{ uri: conversation.product.image }}
-          style={item.thumb}
-        />
-      ) : (
-        <View style={item.thumb} />
-      )}
+      <View style={item.thumb}>
+        {c.listing_cover_url ? (
+          <Image
+            source={{ uri: c.listing_cover_url }}
+            style={item.thumbImg}
+            resizeMode="cover"
+          />
+        ) : null}
+      </View>
     </TouchableOpacity>
   );
 }
 
 // =====================================================================
-// 5. SCREEN (this is what the tab shows)
+// 4. SCREEN (this is what the tab shows)
 // =====================================================================
 
 export default function MessagesScreen() {
-  const [conversations, setConversations] =
-    useState<Conversation[]>(SAMPLE_CONVERSATIONS);
+  const { user } = useAuth();
+  const myId = user?.id ?? "";
+  const { conversationId } = useLocalSearchParams<{
+    conversationId?: string;
+  }>();
+  const { conversations, unreadIds, loading, markOpen, reload } =
+    useInbox(myId);
+  const reloadedFor = useRef<string | null>(null);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -431,182 +256,187 @@ export default function MessagesScreen() {
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
 
+  const openChat = (id: string) => {
+    markOpen(id);
+    setSelectedId(id);
+  };
+  const closeChat = () => {
+    markOpen(null);
+    setSelectedId(null);
+  };
+
+  useEffect(() => {
+    if (!conversationId) return;
+
+    if (conversations.some((c) => c.id === conversationId)) {
+      openChat(conversationId);
+      router.setParams({ conversationId: undefined }); // clear so it doesn't reopen later
+      return;
+    }
+
+    // New conversation isn't in the inbox yet: refetch once
+    if (!loading && reloadedFor.current !== conversationId) {
+      reloadedFor.current = conversationId;
+      reload();
+    }
+  }, [conversationId, conversations, loading]);
+
   // Android back button closes the chat instead of leaving the screen
   useEffect(() => {
     if (!selectedId) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      setSelectedId(null);
+      closeChat();
       return true;
     });
     return () => sub.remove();
   }, [selectedId]);
 
-  // Open a chat and mark its messages as read
-  const openChat = (id: string) => {
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id !== id
-          ? c
-          : {
-              ...c,
-              messages: c.messages.map((m) => ({ ...m, unread: false })),
-            },
-      ),
-    );
-    setSelectedId(id);
-  };
-
-  // Add a new message that YOU sent
-  const sendMessage = (id: string, text: string) => {
-    const newMessage: Message = {
-      id: `${Date.now()}`,
-      sender: CURRENT_USER,
-      message: text,
-      date: new Date().toISOString(),
-      unread: false,
-    };
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === id ? { ...c, messages: [...c.messages, newMessage] } : c,
-      ),
-    );
-  };
-
-  // Search + Unread filter, newest conversation first
+  // Search (user name, listing title, last message) + Unread + Category filter
+  // (backend already sorts newest first)
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const time = (c: Conversation) =>
-      new Date(lastMessage(c)?.date ?? 0).getTime();
-    return conversations
-      .filter((c) => {
-        if (onlyUnread && !hasUnread(c)) return false;
-        if (category && c.product?.category !== category) return false;
-        if (!q) return true;
-        const last = lastMessage(c)?.message ?? "";
-        const item = c.product?.title ?? "";
-        return (
-          c.name.toLowerCase().includes(q) ||
-          last.toLowerCase().includes(q) ||
-          item.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => time(b) - time(a));
-  }, [conversations, search, onlyUnread, category]);
+    return conversations.filter((c) => {
+      if (onlyUnread && !unreadIds.has(c.id)) return false;
+      if (category && categoryOf(c.listing_title) !== category) return false;
+      if (!q) return true;
+      return (
+        (c.other_user_name ?? "").toLowerCase().includes(q) ||
+        c.listing_title.toLowerCase().includes(q) ||
+        (c.last_message ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, unreadIds, search, onlyUnread, category]);
 
   if (selected) {
     return (
-      <ChatScreen
-        conversation={selected}
-        onClose={() => setSelectedId(null)}
-        onSend={(text) => sendMessage(selected.id, text)}
-      />
+      <RequireVerified>
+        <ChatScreen
+          key={selected.id}
+          conversation={selected}
+          myId={myId}
+          onClose={closeChat}
+        />
+      </RequireVerified>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
-      <StatusBar barStyle="light-content" />
+    <RequireVerified>
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <StatusBar barStyle="light-content" />
 
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Messages</Text>
-        <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={colors.text} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search Conversation"
-            placeholderTextColor={colors.textMuted}
-            value={search}
-            onChangeText={setSearch}
-          />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch("")}>
-              <Ionicons
-                name="close-circle"
-                size={18}
-                color={colors.textMuted}
-              />
-            </TouchableOpacity>
-          )}
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Messages</Text>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={20} color={colors.text} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search name, item or message"
+              placeholderTextColor={colors.textMuted}
+              value={search}
+              onChangeText={setSearch}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch("")}>
+                <Ionicons
+                  name="close-circle"
+                  size={18}
+                  color={colors.textMuted}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-      </View>
 
-      {/* Filters: Unread + the 4 item categories */}
-      <View style={styles.filterWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <TouchableOpacity
-            style={[styles.chip, onlyUnread && styles.chipActive]}
-            onPress={() => setOnlyUnread((v) => !v)}
+        {/* Filters: Unread + the 4 item categories */}
+        <View style={styles.filterWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
           >
-            <Text
-              style={[styles.chipText, onlyUnread && styles.chipTextActive]}
-            >
-              Unread
-            </Text>
-          </TouchableOpacity>
-
-          {CATEGORIES.map((cat) => (
             <TouchableOpacity
-              key={cat}
-              style={[styles.chip, category === cat && styles.chipActive]}
-              onPress={() => setCategory(category === cat ? null : cat)}
+              style={[styles.chip, onlyUnread && styles.chipActive]}
+              onPress={() => setOnlyUnread((v) => !v)}
             >
               <Text
-                style={[
-                  styles.chipText,
-                  category === cat && styles.chipTextActive,
-                ]}
+                style={[styles.chipText, onlyUnread && styles.chipTextActive]}
               >
-                {cat}
+                Unread
               </Text>
             </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
 
-      <FlatList
-        data={visible}
-        keyExtractor={(c) => c.id}
-        renderItem={({ item: c }) => (
-          <ConversationItem conversation={c} onPress={() => openChat(c.id)} />
-        )}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
-        style={styles.list}
-        contentContainerStyle={{ paddingBottom: 120 }}
-        ListEmptyComponent={
-          <Text style={styles.empty}>No conversations found.</Text>
-        }
-      />
-    </SafeAreaView>
+            {CATEGORIES.map((cat) => (
+              <TouchableOpacity
+                key={cat}
+                style={[styles.chip, category === cat && styles.chipActive]}
+                onPress={() => setCategory(category === cat ? null : cat)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    category === cat && styles.chipTextActive,
+                  ]}
+                >
+                  {cat}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+
+        <FlatList
+          data={visible}
+          keyExtractor={(c) => c.id}
+          renderItem={({ item: c }) => (
+            <ConversationItem
+              conversation={c}
+              unread={unreadIds.has(c.id)}
+              onPress={() => openChat(c.id)}
+            />
+          )}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          style={styles.list}
+          contentContainerStyle={{ paddingBottom: 120 }}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {loading ? "Loading…" : "No conversations found."}
+            </Text>
+          }
+        />
+      </SafeAreaView>
+    </RequireVerified>
   );
 }
 
 // ---- ChatScreen: opens when you tap a conversation ------------------
-type ChatItem =
-  | { type: "date"; id: string; label: string }
-  | { type: "message"; id: string; message: Message };
 
 function ChatScreen({
   conversation,
+  myId,
   onClose,
-  onSend,
 }: {
   conversation: Conversation;
+  myId: string;
   onClose: () => void;
-  onSend: (text: string) => void;
 }) {
+  const { messages, loading, hasOlder, loadOlder, send } = useConversation(
+    conversation.id,
+  );
   const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<ChatItem>>(null);
+  const stickToBottom = useRef(true);
+  const loadingOlder = useRef(false);
+  const keyboardOpen = useKeyboardOpen();
 
   // Put a "Today" / "Yesterday" divider whenever the day changes
   const items = useMemo<ChatItem[]>(() => {
     const out: ChatItem[] = [];
     let lastDay = "";
-    conversation.messages.forEach((m) => {
-      const label = dayLabel(m.date);
+    messages.forEach((m) => {
+      const label = dayLabel(m.created_at);
       if (label !== lastDay) {
         out.push({ type: "date", id: `date-${m.id}`, label });
         lastDay = label;
@@ -614,73 +444,145 @@ function ChatScreen({
       out.push({ type: "message", id: m.id, message: m });
     });
     return out;
-  }, [conversation.messages]);
+  }, [messages]);
 
-  const send = () => {
+  // When the keyboard opens, keep the newest message in view
+  useEffect(() => {
+    if (keyboardOpen) {
+      stickToBottom.current = true;
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+    }
+  }, [keyboardOpen]);
+
+  const submit = async () => {
     const text = draft.trim();
-    if (!text) return;
-    onSend(text);
+    if (!text || sending) return;
+    setSending(true);
     setDraft("");
+    stickToBottom.current = true;
+    try {
+      await send(text);
+    } catch (e) {
+      setDraft(text);
+      if (e instanceof ApiError && e.status === 403) {
+        Alert.alert(
+          "Verification required",
+          "Verify your account to send messages.",
+          [
+            { text: "Not now", style: "cancel" },
+            { text: "Verify", onPress: () => router.push("/verification") },
+          ],
+        );
+      } else {
+        Alert.alert("Couldn't send", "Check your connection and try again.");
+      }
+    } finally {
+      setSending(false);
+    }
   };
+
+  const handleStartReached = async () => {
+    if (!hasOlder || loadingOlder.current) return;
+    loadingOlder.current = true;
+    try {
+      await loadOlder();
+    } finally {
+      loadingOlder.current = false;
+    }
+  };
+
+  const canSend = !!draft.trim() && !sending;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <StatusBar barStyle="light-content" />
 
-      {/* Header: avatar, name, course, close button */}
-      <View style={chat.header}>
-        <View style={chat.avatar} />
-        <View style={{ flex: 1 }}>
-          <Text style={chat.name} numberOfLines={1}>
-            {conversation.name}
-          </Text>
-          <Text style={chat.course}>{conversation.course}</Text>
+      {/* The keyboard-avoiding view wraps the whole screen so the composer
+          is pushed up above the keyboard with no manual offset needed */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {/* Header: avatar, name, close button */}
+        <View style={chat.header}>
+          <View style={chat.avatar} />
+          <View style={{ flex: 1 }}>
+            <Text style={chat.name} numberOfLines={1}>
+              {conversation.other_user_name}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={chat.closeBtn}
+            onPress={onClose}
+            hitSlop={10}
+          >
+            <Ionicons name="close" size={18} color={colors.text} />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity style={chat.closeBtn} onPress={onClose} hitSlop={10}>
-          <Ionicons name="close" size={18} color={colors.text} />
-        </TouchableOpacity>
-      </View>
 
-      {/* What they are ordering */}
-      {conversation.product && <ProductCard product={conversation.product} />}
-
-      <KeyboardAvoidingView
-        style={chat.body}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <FlatList
-          ref={listRef}
-          data={items}
-          keyExtractor={(i) => i.id}
-          contentContainerStyle={{ padding: 16 }}
-          onContentSizeChange={() =>
-            listRef.current?.scrollToEnd({ animated: true })
-          }
-          renderItem={({ item: i }) =>
-            i.type === "date" ? (
-              <Text style={chat.dateLabel}>{i.label}</Text>
-            ) : (
-              <MessageBubble message={i.message} />
-            )
-          }
+        {/* What they are ordering */}
+        <ProductCard
+          title={conversation.listing_title}
+          coverUrl={conversation.listing_cover_url}
         />
 
-        <View style={chat.composer}>
-          <TextInput
-            style={chat.input}
-            placeholder="Type a message"
-            placeholderTextColor={colors.textMuted}
-            value={draft}
-            onChangeText={setDraft}
-            multiline
+        <View style={chat.body}>
+          <FlatList
+            ref={listRef}
+            data={items}
+            keyExtractor={(i) => i.id}
+            contentContainerStyle={{ padding: 16 }}
+            keyboardShouldPersistTaps="handled"
+            onStartReached={handleStartReached}
+            onStartReachedThreshold={0.2}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            scrollEventThrottle={100}
+            onScroll={(e) => {
+              const { contentOffset, contentSize, layoutMeasurement } =
+                e.nativeEvent;
+              stickToBottom.current =
+                contentSize.height -
+                  (contentOffset.y + layoutMeasurement.height) <
+                80;
+            }}
+            onContentSizeChange={() => {
+              if (stickToBottom.current)
+                listRef.current?.scrollToEnd({ animated: true });
+            }}
+            ListEmptyComponent={
+              loading ? <Text style={chat.dateLabel}>Loading…</Text> : undefined
+            }
+            renderItem={({ item: i }) =>
+              i.type === "date" ? (
+                <Text style={chat.dateLabel}>{i.label}</Text>
+              ) : (
+                <MessageBubble
+                  message={i.message}
+                  myId={myId}
+                  otherName={conversation.other_user_name}
+                />
+              )
+            }
           />
-          <TouchableOpacity
-            style={[chat.sendBtn, !draft.trim() && chat.sendBtnOff]}
-            onPress={send}
-            disabled={!draft.trim()}
+
+          {/* Big bottom padding only while the keyboard is closed (clears the
+              tab bar). With the keyboard open it sits right above the keys. */}
+          <View
+            style={[chat.composer, { paddingBottom: keyboardOpen ? 10 : 100 }]}
           >
-            <Ionicons name="send" size={18} color={colors.textGreenBg} />
-          </TouchableOpacity>
+            <TextInput
+              style={chat.input}
+              placeholder="Type a message"
+              placeholderTextColor={colors.textMuted}
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+            />
+            <TouchableOpacity
+              style={[chat.sendBtn, !canSend && chat.sendBtnOff]}
+              onPress={submit}
+              disabled={!canSend}
+            >
+              <Ionicons name="send" size={18} color={colors.textGreenBg} />
+            </TouchableOpacity>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -688,7 +590,7 @@ function ChatScreen({
 }
 
 // =====================================================================
-// 6. STYLES
+// 5. STYLES
 // =====================================================================
 
 // Screen + list
@@ -748,6 +650,13 @@ const styles = StyleSheet.create({
 
 // MessageBubble
 const bubble = StyleSheet.create({
+  name: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: colors.textMuted,
+    marginBottom: 3,
+    marginHorizontal: 4,
+  },
   wrap: { maxWidth: "80%", marginBottom: 12 },
   left: { alignSelf: "flex-start", alignItems: "flex-start" },
   right: { alignSelf: "flex-end", alignItems: "flex-end" },
@@ -829,12 +738,17 @@ const item = StyleSheet.create({
     marginRight: 4,
     marginBottom: 6,
   },
+
   thumb: {
     width: 60,
     height: 60,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border, // colors.surface is the same as the background, so it was invisible
     backgroundColor: colors.surface,
+    overflow: "hidden",
   },
+  thumbImg: { width: 58, height: 58 }, // 60 minus 1px border on each side
 });
 
 // ChatScreen
@@ -888,7 +802,8 @@ const chat = StyleSheet.create({
     alignItems: "flex-end",
     paddingHorizontal: 12,
     paddingTop: 10,
-    paddingBottom: 100, // space so the tab bar doesn't cover the message box
+    // paddingBottom is set in the component: 100 when the keyboard is closed
+    // (so the tab bar doesn't cover the box), 10 when it is open
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.background,

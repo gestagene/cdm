@@ -8,6 +8,7 @@ import type {
   ListingDetails,
   ListingPage,
   ListingOwner,
+  ListingSummary,
 } from "../types/listingApi";
 
 import type { Condition } from "../types/listing";
@@ -362,5 +363,29 @@ export async function createListing(
     return handleListingError(error);
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+export async function getListingSummary(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ListingSummary | null> {
+  try {
+    return await apiRequest<ListingSummary>(
+      `/api/listing/${encodeURIComponent(id)}/summary`,
+      {
+        service: "listing",
+        method: "GET",
+        auth: true,
+        signal,
+      },
+    );
+  } catch (error) {
+    // Sold or removed: not an error, just "nothing to show"
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+
+    return handleListingError(error);
   }
 }
