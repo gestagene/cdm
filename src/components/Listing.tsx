@@ -1,12 +1,6 @@
 import { useState } from "react";
 
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Image,
-} from "react-native";
+import { View, Text, StyleSheet, Pressable, Image } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 
@@ -16,10 +10,7 @@ import { colors } from "../constants/theme";
 /* ---------- Props ---------- */
 
 interface ListedItemProps {
-  listing: Pick<
-    Listing,
-    "id" | "title" | "price" | "condition"
-  > & {
+  listing: Pick<Listing, "id" | "title" | "price" | "condition"> & {
     category: string;
   };
 
@@ -61,14 +52,11 @@ export default function ListedItem({
   coverUrl,
   onClick,
 }: ListedItemProps) {
-  const [failedUrl, setFailedUrl] =
-    useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  const badge =
-    CONDITION_COLORS[listing.condition];
+  const badge = CONDITION_COLORS[listing.condition];
 
-  const showImage =
-    Boolean(coverUrl) && failedUrl !== coverUrl;
+  const showImage = Boolean(coverUrl) && failedUrl !== coverUrl;
 
   return (
     <Pressable
@@ -86,46 +74,26 @@ export default function ListedItem({
             onError={() => setFailedUrl(coverUrl)}
           />
         ) : (
-          <Ionicons
-            name="image-outline"
-            size={30}
-            color={colors.textMuted}
-          />
+          <Ionicons name="image-outline" size={30} color={colors.textMuted} />
         )}
       </View>
 
       <View style={styles.cardBody}>
         <Text style={styles.price}>
-          {"\u20B1"}{" "}
-          {listing.price.toLocaleString("en-PH")}
+          {"\u20B1"} {listing.price.toLocaleString("en-PH")}
         </Text>
 
-        <Text
-          style={styles.title}
-          numberOfLines={1}
-        >
+        <Text style={styles.title} numberOfLines={1}>
           {listing.title}
         </Text>
 
-        <View
-          style={[
-            styles.badge,
-            { backgroundColor: badge.bg },
-          ]}
-        >
-          <Text
-            style={[
-              styles.badgeText,
-              { color: badge.fg },
-            ]}
-          >
+        <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+          <Text style={[styles.badgeText, { color: badge.fg }]}>
             {listing.condition}
           </Text>
         </View>
 
-        <Text style={styles.category}>
-          {listing.category}
-        </Text>
+        <Text style={styles.category}>{listing.category}</Text>
       </View>
     </Pressable>
   );
@@ -166,7 +134,7 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 12,
+    fontSize: 14,
     color: colors.text,
   },
 
@@ -179,7 +147,7 @@ const styles = StyleSheet.create({
   },
 
   badgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "600",
   },
 
