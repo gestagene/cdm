@@ -96,9 +96,7 @@ const STATUS_CONFIG: Record<
 function getStatusConfig(status: string) {
   return (
     STATUS_CONFIG[status] ?? {
-      label: status
-        ? formatCategory(status)
-        : "Unknown",
+      label: status ? formatCategory(status) : "Unknown",
       color: colors.textMuted,
       background: colors.surface,
       icon: "information-circle-outline" as const,
@@ -108,9 +106,7 @@ function getStatusConfig(status: string) {
 
 /* ---------- REJECTION REASONS ---------- */
 
-function formatRejectReason(
-  reason: string | null
-) {
+function formatRejectReason(reason: string | null) {
   switch (reason) {
     case "inappropriate_image":
       return "One or more images contain inappropriate content.";
@@ -143,21 +139,13 @@ function formatDate(value: string) {
 
 /* ---------- LISTING IMAGE ---------- */
 
-function ListingThumbnail({
-  uri,
-}: {
-  uri?: string;
-}) {
+function ListingThumbnail({ uri }: { uri?: string }) {
   const [failed, setFailed] = useState(false);
 
   if (!uri || failed) {
     return (
       <View style={styles.thumbnailPlaceholder}>
-        <Ionicons
-          name="image-outline"
-          size={30}
-          color={colors.textMuted}
-        />
+        <Ionicons name="image-outline" size={30} color={colors.textMuted} />
       </View>
     );
   }
@@ -196,9 +184,7 @@ function ListingCard({
 
   const cover =
     isActive || isSold
-      ? [...item.images].sort(
-          (a, b) => a.position - b.position
-        )[0]?.url
+      ? [...(item.images ?? [])].sort((a, b) => a.position - b.position)[0]?.url
       : undefined;
 
   return (
@@ -207,52 +193,32 @@ function ListingCard({
         activeOpacity={0.7}
         disabled={!isActive || saleBusy}
         onPress={onPress}
-        accessibilityRole={
-          isActive ? "button" : undefined
-        }
+        accessibilityRole={isActive ? "button" : undefined}
         style={styles.cardMain}
       >
-        <ListingThumbnail
-          key={cover ?? "placeholder"}
-          uri={cover}
-        />
+        <ListingThumbnail key={cover ?? "placeholder"} uri={cover} />
 
         <View style={styles.cardInfo}>
           <View
             style={[
               styles.statusBadge,
               {
-                backgroundColor:
-                  status.background,
+                backgroundColor: status.background,
               },
             ]}
           >
-            <Ionicons
-              name={status.icon}
-              size={13}
-              color={status.color}
-            />
+            <Ionicons name={status.icon} size={13} color={status.color} />
 
-            <Text
-              style={[
-                styles.statusText,
-                { color: status.color },
-              ]}
-            >
+            <Text style={[styles.statusText, { color: status.color }]}>
               {status.label}
             </Text>
           </View>
 
-          <Text
-            style={styles.listingTitle}
-            numberOfLines={2}
-          >
+          <Text style={styles.listingTitle} numberOfLines={2}>
             {item.title}
           </Text>
 
-          <Text style={styles.price}>
-            ₱ {formatPrice(item.price)}
-          </Text>
+          <Text style={styles.price}>₱ {formatPrice(item.price)}</Text>
 
           <Text style={styles.metadata}>
             {formatCategory(item.category)}
@@ -260,17 +226,11 @@ function ListingCard({
             {formatCondition(item.condition)}
           </Text>
 
-          <Text style={styles.date}>
-            Created {formatDate(item.created_at)}
-          </Text>
+          <Text style={styles.date}>Created {formatDate(item.created_at)}</Text>
         </View>
 
         {isActive && (
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={colors.textMuted}
-          />
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
         )}
       </TouchableOpacity>
 
@@ -278,10 +238,7 @@ function ListingCard({
 
       {isActive && (
         <TouchableOpacity
-          style={[
-            styles.sellButton,
-            saleBusy && styles.disabledButton,
-          ]}
+          style={[styles.sellButton, saleBusy && styles.disabledButton]}
           disabled={saleBusy}
           accessibilityRole="button"
           accessibilityLabel={`Mark ${item.title} as sold`}
@@ -293,14 +250,9 @@ function ListingCard({
         >
           {selling ? (
             <>
-              <ActivityIndicator
-                size="small"
-                color={colors.textGreenBg}
-              />
+              <ActivityIndicator size="small" color={colors.textGreenBg} />
 
-              <Text style={styles.buttonText}>
-                Updating...
-              </Text>
+              <Text style={styles.buttonText}>Updating...</Text>
             </>
           ) : (
             <>
@@ -310,9 +262,7 @@ function ListingCard({
                 color={colors.textGreenBg}
               />
 
-              <Text style={styles.buttonText}>
-                Mark as Sold
-              </Text>
+              <Text style={styles.buttonText}>Mark as Sold</Text>
             </>
           )}
         </TouchableOpacity>
@@ -322,15 +272,10 @@ function ListingCard({
 
       {isSold && (
         <View style={styles.soldNotice}>
-          <Ionicons
-            name="checkmark-done-outline"
-            size={18}
-            color="#1D4ED8"
-          />
+          <Ionicons name="checkmark-done-outline" size={18} color="#1D4ED8" />
 
           <Text style={styles.reviewText}>
-            Sold. No longer visible in the
-            marketplace.
+            Sold. No longer visible in the marketplace.
           </Text>
         </View>
       )}
@@ -339,15 +284,9 @@ function ListingCard({
 
       {item.status === "removed" && (
         <View style={styles.removedNotice}>
-          <Ionicons
-            name="archive-outline"
-            size={18}
-            color="#525252"
-          />
+          <Ionicons name="archive-outline" size={18} color="#525252" />
 
-          <Text style={styles.removedText}>
-            This listing has been removed.
-          </Text>
+          <Text style={styles.removedText}>This listing has been removed.</Text>
         </View>
       )}
 
@@ -355,15 +294,10 @@ function ListingCard({
 
       {item.status === "pending" && (
         <View style={styles.statusNotice}>
-          <Ionicons
-            name="time-outline"
-            size={17}
-            color="#8A6A00"
-          />
+          <Ionicons name="time-outline" size={17} color="#8A6A00" />
 
           <Text style={styles.pendingNotice}>
-            Your listing is awaiting image
-            moderation.
+            Your listing is awaiting image moderation.
           </Text>
         </View>
       )}
@@ -388,21 +322,13 @@ function ListingCard({
 
       {item.status === "rejected" && (
         <View style={styles.rejectionNotice}>
-          <Ionicons
-            name="alert-circle-outline"
-            size={18}
-            color="#B91C1C"
-          />
+          <Ionicons name="alert-circle-outline" size={18} color="#B91C1C" />
 
           <View style={styles.noticeContent}>
-            <Text style={styles.rejectionTitle}>
-              Listing rejected
-            </Text>
+            <Text style={styles.rejectionTitle}>Listing rejected</Text>
 
             <Text style={styles.rejectionText}>
-              {formatRejectReason(
-                item.reject_reason
-              )}
+              {formatRejectReason(item.reject_reason)}
             </Text>
           </View>
         </View>
@@ -422,28 +348,21 @@ export default function MyListings() {
 
   /* ---------- LISTING STATE ---------- */
 
-  const [listings, setListings] =
-    useState<ListingOwner[]>([]);
+  const [listings, setListings] = useState<ListingOwner[]>([]);
 
-  const [loadedUserId, setLoadedUserId] =
-    useState<string | null>(null);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
 
-  const [filter, setFilter] =
-    useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("all");
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [refreshing, setRefreshing] =
-    useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const [error, setError] =
-    useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   /* ---------- MARK AS SOLD STATE ---------- */
 
-  const [sellingId, setSellingId] =
-    useState<string | null>(null);
+  const [sellingId, setSellingId] = useState<string | null>(null);
 
   const saleLock = useRef(false);
 
@@ -451,13 +370,9 @@ export default function MyListings() {
 
   const focused = useRef(false);
 
-  const latestLoad =
-    useRef<(() => Promise<void>) | null>(
-      null
-    );
+  const latestLoad = useRef<(() => Promise<void>) | null>(null);
 
-  const requestRef =
-    useRef<AbortController | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
 
   /* ---------- FETCH MY LISTINGS ---------- */
 
@@ -469,8 +384,7 @@ export default function MyListings() {
 
       requestRef.current?.abort();
 
-      const controller =
-        new AbortController();
+      const controller = new AbortController();
 
       requestRef.current = controller;
 
@@ -478,24 +392,16 @@ export default function MyListings() {
       setRefreshing(isRefresh);
       setError(null);
 
-      let timeoutId:
-        | ReturnType<typeof setTimeout>
-        | undefined;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
       try {
-        const timeout = new Promise<never>(
-          (_, reject) => {
-            timeoutId = setTimeout(() => {
-              reject(
-                new Error(
-                  "The request timed out. Please try again."
-                )
-              );
+        const timeout = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(new Error("The request timed out. Please try again."));
 
-              controller.abort();
-            }, 20_000);
-          }
-        );
+            controller.abort();
+          }, 20_000);
+        });
 
         const result = await Promise.race([
           getMyListings(controller.signal),
@@ -503,26 +409,19 @@ export default function MyListings() {
         ]);
 
         if (!Array.isArray(result)) {
-          throw new Error(
-            "Invalid response from the listing service."
-          );
+          throw new Error("Invalid response from the listing service.");
         }
 
-        if (
-          requestRef.current === controller &&
-          !controller.signal.aborted
-        ) {
+        if (requestRef.current === controller && !controller.signal.aborted) {
           setListings(result);
           setLoadedUserId(userId);
         }
       } catch (requestError) {
-        if (
-          requestRef.current === controller
-        ) {
+        if (requestRef.current === controller) {
           setError(
             requestError instanceof Error
               ? requestError.message
-              : "Unable to load your listings."
+              : "Unable to load your listings.",
           );
         }
       } finally {
@@ -530,9 +429,7 @@ export default function MyListings() {
           clearTimeout(timeoutId);
         }
 
-        if (
-          requestRef.current === controller
-        ) {
+        if (requestRef.current === controller) {
           setLoading(false);
           setRefreshing(false);
 
@@ -540,7 +437,7 @@ export default function MyListings() {
         }
       }
     },
-    [userId]
+    [userId],
   );
 
   /* ---------- REFRESH ON SCREEN FOCUS ---------- */
@@ -552,8 +449,7 @@ export default function MyListings() {
       focusVersion.current += 1;
       focused.current = true;
 
-      latestLoad.current =
-        () => loadListings(true);
+      latestLoad.current = () => loadListings(true);
 
       void (async () => {
         await Promise.resolve();
@@ -570,21 +466,18 @@ export default function MyListings() {
         focused.current = false;
         latestLoad.current = null;
 
-        const controller =
-          requestRef.current;
+        const controller = requestRef.current;
 
         requestRef.current = null;
 
         controller?.abort();
       };
-    }, [loadListings])
+    }, [loadListings]),
   );
 
   /* ---------- MARK AS SOLD ---------- */
 
-  const confirmSale = (
-    item: ListingOwner
-  ) => {
+  const confirmSale = (item: ListingOwner) => {
     if (
       !userId ||
       loadedUserId !== userId ||
@@ -610,8 +503,7 @@ export default function MyListings() {
           onPress: () => {
             if (
               saleLock.current ||
-              focusVersion.current !==
-                version ||
+              focusVersion.current !== version ||
               !focused.current
             ) {
               return;
@@ -629,38 +521,27 @@ export default function MyListings() {
 
             void (async () => {
               try {
-                const updated =
-                  await markListingAsSold(
-                    item.id
-                  );
+                const updated = await markListingAsSold(item.id);
 
-                if (
-                  focusVersion.current ===
-                  version
-                ) {
+                if (focusVersion.current === version) {
                   setListings((current) =>
                     current.map((row) =>
-                      row.id === updated.id
-                        ? updated
-                        : row
-                    )
+                      row.id === updated.id ? updated : row,
+                    ),
                   );
 
                   Alert.alert(
                     "Listing sold",
-                    "Your listing has been marked as sold."
+                    "Your listing has been marked as sold.",
                   );
                 }
               } catch (failure) {
-                if (
-                  focusVersion.current ===
-                  version
-                ) {
+                if (focusVersion.current === version) {
                   Alert.alert(
                     "Unable to confirm sale",
                     failure instanceof Error
                       ? failure.message
-                      : "Please refresh and try again."
+                      : "Please refresh and try again.",
                   );
                 }
               } finally {
@@ -678,39 +559,29 @@ export default function MyListings() {
       ],
       {
         cancelable: true,
-      }
+      },
     );
   };
 
   /* ---------- FILTERED RESULTS ---------- */
 
-  const ownListings =
-    loadedUserId === userId
-      ? listings
-      : [];
+  const ownListings = loadedUserId === userId ? listings : [];
 
   const activeCount = ownListings.filter(
-    (item) => item.status === "active"
+    (item) => item.status === "active",
   ).length;
 
   const filteredListings =
     filter === "all"
       ? ownListings
-      : ownListings.filter(
-          (item) =>
-            item.status === filter
-        );
+      : ownListings.filter((item) => item.status === filter);
 
   const getCount = (value: Filter) =>
     value === "all"
       ? ownListings.length
-      : ownListings.filter(
-          (item) =>
-            item.status === value
-        ).length;
+      : ownListings.filter((item) => item.status === value).length;
 
-  const saleBusy =
-    sellingId !== null || refreshing;
+  const saleBusy = sellingId !== null || refreshing;
 
   /* ---------- NAVIGATION ---------- */
 
@@ -747,23 +618,13 @@ export default function MyListings() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Ionicons
-            name="chevron-back"
-            size={26}
-            color={colors.textGreenBg}
-          />
+          <Ionicons name="chevron-back" size={26} color={colors.textGreenBg} />
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>
-          My Listings
-        </Text>
+        <Text style={styles.headerTitle}>My Listings</Text>
 
         <TouchableOpacity
-          disabled={
-            loading ||
-            refreshing ||
-            sellingId !== null
-          }
+          disabled={loading || refreshing || sellingId !== null}
           onPress={() => {
             void loadListings(true);
           }}
@@ -772,10 +633,7 @@ export default function MyListings() {
           accessibilityLabel="Refresh listings"
         >
           {refreshing ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.textGreenBg}
-            />
+            <ActivityIndicator size="small" color={colors.textGreenBg} />
           ) : (
             <Ionicons
               name="refresh-outline"
@@ -790,14 +648,9 @@ export default function MyListings() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.stateMessage}>
-            Loading your listings...
-          </Text>
+          <Text style={styles.stateMessage}>Loading your listings...</Text>
         </View>
       ) : (
         <FlatList
@@ -808,8 +661,7 @@ export default function MyListings() {
           contentContainerStyle={[
             styles.listContent,
             {
-              paddingBottom:
-                insets.bottom + 24,
+              paddingBottom: insets.bottom + 24,
             },
           ]}
           refreshControl={
@@ -835,17 +687,9 @@ export default function MyListings() {
                     color={colors.primary}
                   />
 
-                  <Text
-                    style={styles.summaryNumber}
-                  >
-                    {ownListings.length}
-                  </Text>
+                  <Text style={styles.summaryNumber}>{ownListings.length}</Text>
 
-                  <Text
-                    style={styles.summaryLabel}
-                  >
-                    Total listings
-                  </Text>
+                  <Text style={styles.summaryLabel}>Total listings</Text>
                 </View>
 
                 <View style={styles.summaryCard}>
@@ -866,11 +710,7 @@ export default function MyListings() {
                     {activeCount}
                   </Text>
 
-                  <Text
-                    style={styles.summaryLabel}
-                  >
-                    Active listings
-                  </Text>
+                  <Text style={styles.summaryLabel}>Active listings</Text>
                 </View>
               </View>
 
@@ -878,43 +718,33 @@ export default function MyListings() {
 
               <ScrollView
                 horizontal
-                showsHorizontalScrollIndicator={
-                  false
-                }
+                showsHorizontalScrollIndicator={false}
                 style={styles.filters}
-                contentContainerStyle={
-                  styles.filterContent
-                }
+                contentContainerStyle={styles.filterContent}
               >
                 {FILTERS.map((option) => {
-                  const selected =
-                    filter === option.value;
+                  const selected = filter === option.value;
 
                   return (
                     <TouchableOpacity
                       key={option.value}
-                      onPress={() =>
-                        setFilter(option.value)
-                      }
+                      onPress={() => setFilter(option.value)}
                       accessibilityRole="button"
                       accessibilityState={{
                         selected,
                       }}
                       style={[
                         styles.filterChip,
-                        selected &&
-                          styles.selectedFilter,
+                        selected && styles.selectedFilter,
                       ]}
                     >
                       <Text
                         style={[
                           styles.filterLabel,
-                          selected &&
-                            styles.selectedFilterLabel,
+                          selected && styles.selectedFilterLabel,
                         ]}
                       >
-                        {option.label} (
-                        {getCount(option.value)})
+                        {option.label} ({getCount(option.value)})
                       </Text>
                     </TouchableOpacity>
                   );
@@ -931,15 +761,9 @@ export default function MyListings() {
                     color={colors.error}
                   />
 
-                  <Text style={styles.emptyTitle}>
-                    Unable to load listings
-                  </Text>
+                  <Text style={styles.emptyTitle}>Unable to load listings</Text>
 
-                  <Text
-                    style={styles.stateMessage}
-                  >
-                    {error}
-                  </Text>
+                  <Text style={styles.stateMessage}>{error}</Text>
 
                   <TouchableOpacity
                     style={styles.primaryButton}
@@ -948,11 +772,7 @@ export default function MyListings() {
                       void loadListings(true);
                     }}
                   >
-                    <Text
-                      style={styles.buttonText}
-                    >
-                      Try Again
-                    </Text>
+                    <Text style={styles.buttonText}>Try Again</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -965,10 +785,7 @@ export default function MyListings() {
               saleBusy={saleBusy}
               onSell={() => confirmSale(item)}
               onPress={() => {
-                if (
-                  item.status !== "active" ||
-                  saleLock.current
-                ) {
+                if (item.status !== "active" || saleLock.current) {
                   return;
                 }
 
@@ -996,9 +813,7 @@ export default function MyListings() {
                     : "No matching listings"}
                 </Text>
 
-                <Text
-                  style={styles.stateMessage}
-                >
+                <Text style={styles.stateMessage}>
                   {filter === "all"
                     ? "Your listed products and their moderation statuses will appear here."
                     : "You have no listings with this status."}
@@ -1007,23 +822,18 @@ export default function MyListings() {
                 <TouchableOpacity
                   style={[
                     styles.primaryButton,
-                    sellingId !== null &&
-                      styles.disabledButton,
+                    sellingId !== null && styles.disabledButton,
                   ]}
                   disabled={sellingId !== null}
                   onPress={() => {
                     if (filter === "all") {
-                      router.replace(
-                        "/(tabs)/sell"
-                      );
+                      router.replace("/(tabs)/sell");
                     } else {
                       setFilter("all");
                     }
                   }}
                 >
-                  <Text
-                    style={styles.buttonText}
-                  >
+                  <Text style={styles.buttonText}>
                     {filter === "all"
                       ? "Create a Listing"
                       : "View All Listings"}

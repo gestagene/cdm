@@ -8,6 +8,7 @@ import type {
   ListingDetails,
   ListingPage,
   ListingOwner,
+  ListingSummary,
 } from "../types/listingApi";
 
 import type { Condition } from "../types/listing";
@@ -366,52 +367,39 @@ export async function createListing(
 }
 /* ---------- MARK AS SOLD ---------- */
 
-export async function markListingAsSold(
-  id: string
-): Promise<ListingOwner> {
+export async function markListingAsSold(id: string): Promise<ListingOwner> {
   const controller = new AbortController();
 
-  let timeoutId:
-    | ReturnType<typeof setTimeout>
-    | undefined;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const timeout = new Promise<never>(
-      (_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(
-            new ListingAPIError(
-              "Request timed out. Refresh My Listings to check whether the item was sold.",
-              0
-            )
-          );
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new ListingAPIError(
+            "Request timed out. Refresh My Listings to check whether the item was sold.",
+            0,
+          ),
+        );
 
-          controller.abort();
-        }, 20_000);
-      }
-    );
+        controller.abort();
+      }, 20_000);
+    });
 
     const result = await Promise.race([
-      apiRequest<ListingOwner>(
-        `/api/listing/${encodeURIComponent(id)}`,
-        {
-          service: "listing",
-          method: "PATCH",
-          auth: true,
-          signal: controller.signal,
-        }
-      ),
+      apiRequest<ListingOwner>(`/api/listing/${encodeURIComponent(id)}`, {
+        service: "listing",
+        method: "PATCH",
+        auth: true,
+        signal: controller.signal,
+      }),
       timeout,
     ]);
 
-    if (
-      !result ||
-      result.id !== id ||
-      result.status !== "sold"
-    ) {
+    if (!result || result.id !== id || result.status !== "sold") {
       throw new ListingAPIError(
         "Unexpected response. Refresh My Listings to check its status.",
-        0
+        0,
       );
     }
 
@@ -419,17 +407,11 @@ export async function markListingAsSold(
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 404) {
-        throw new ListingAPIError(
-          "This listing is no longer available.",
-          404
-        );
+        throw new ListingAPIError("This listing is no longer available.", 404);
       }
 
       if (error.status === 409) {
-        throw new ListingAPIError(
-          error.message,
-          409
-        );
+        throw new ListingAPIError(error.message, 409);
       }
     }
 
@@ -438,5 +420,29 @@ export async function markListingAsSold(
     if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
     }
+  }
+}
+
+export async function getListingSummary(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ListingSummary | null> {
+  try {
+    return await apiRequest<ListingSummary>(
+      `/api/listing/${encodeURIComponent(id)}/summary`,
+      {
+        service: "listing",
+        method: "GET",
+        auth: true,
+        signal,
+      },
+    );
+  } catch (error) {
+    // Sold or removed: not an error, just "nothing to show"
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+
+    return handleListingError(error);
   }
 }
