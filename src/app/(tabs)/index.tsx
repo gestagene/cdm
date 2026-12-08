@@ -1,8 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -19,10 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 
-import {
-  router,
-  useLocalSearchParams,
-} from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 
 import { colors } from "../../constants/theme";
 
@@ -53,10 +46,7 @@ const CATEGORIES: Category[] = [
 
 /* ---------- Request Types ---------- */
 
-type RequestMode =
-  | "initial"
-  | "refresh"
-  | "more";
+type RequestMode = "initial" | "refresh" | "more";
 
 interface PageRequest {
   cursor: string | null;
@@ -67,46 +57,33 @@ interface PageRequest {
 /* ---------- Home Screen ---------- */
 
 export default function HomeScreen() {
-  const { search: searchParam } =
-    useLocalSearchParams<{
-      search?: string;
-    }>();
+  const { search: searchParam } = useLocalSearchParams<{
+    search?: string;
+  }>();
 
   const [search, setSearch] = useState(
-    typeof searchParam === "string"
-      ? searchParam
-      : ""
+    typeof searchParam === "string" ? searchParam : "",
   );
 
-  const [category, setCategory] =
-    useState<Category>("All");
+  const [category, setCategory] = useState<Category>("All");
 
-  const [
-    previousSearchParam,
-    setPreviousSearchParam,
-  ] = useState(searchParam);
+  const [previousSearchParam, setPreviousSearchParam] = useState(searchParam);
 
   /* ---------- API State ---------- */
 
-  const [items, setItems] = useState<
-    ListingSummary[]
-  >([]);
+  const [items, setItems] = useState<ListingSummary[]>([]);
 
-  const [nextCursor, setNextCursor] =
-    useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [error, setError] =
-    useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const [request, setRequest] =
-    useState<PageRequest>({
-      cursor: null,
-      mode: "initial",
-      sequence: 0,
-    });
+  const [request, setRequest] = useState<PageRequest>({
+    cursor: null,
+    mode: "initial",
+    sequence: 0,
+  });
 
   /* ---------- Receive Search ---------- */
 
@@ -126,10 +103,7 @@ export default function HomeScreen() {
 
     async function loadListings() {
       try {
-        const result = await getListings(
-          request.cursor,
-          controller.signal
-        );
+        const result = await getListings(request.cursor, controller.signal);
 
         if (controller.signal.aborted) {
           return;
@@ -140,12 +114,7 @@ export default function HomeScreen() {
             return result.items;
           }
 
-          const merged = new Map(
-            current.map((item) => [
-              item.id,
-              item,
-            ])
-          );
+          const merged = new Map(current.map((item) => [item.id, item]));
 
           for (const item of result.items) {
             merged.set(item.id, item);
@@ -162,9 +131,7 @@ export default function HomeScreen() {
         }
 
         setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load listings."
+          err instanceof Error ? err.message : "Unable to load listings.",
         );
       } finally {
         if (!controller.signal.aborted) {
@@ -180,10 +147,7 @@ export default function HomeScreen() {
 
   /* ---------- Load / Refresh / Retry ---------- */
 
-  const requestPage = (
-    mode: RequestMode,
-    cursor: string | null = null
-  ) => {
+  const requestPage = (mode: RequestMode, cursor: string | null = null) => {
     if (loading) {
       return;
     }
@@ -211,17 +175,12 @@ export default function HomeScreen() {
   };
 
   const retry = () => {
-    requestPage(
-      request.mode,
-      request.cursor
-    );
+    requestPage(request.mode, request.cursor);
   };
 
   /* ---------- Navigation ---------- */
 
-  const navigateToItem = (
-    item: ListingSummary
-  ) => {
+  const navigateToItem = (item: ListingSummary) => {
     router.push({
       pathname: "/item",
       params: {
@@ -233,27 +192,18 @@ export default function HomeScreen() {
   /* ---------- Dynamic Filtering ---------- */
 
   const listings = useMemo(() => {
-    const query = search
-      .trim()
-      .toLowerCase();
+    const query = search.trim().toLowerCase();
 
     return items.filter((item) => {
       const matchesCategory =
         category === "All" ||
-        item.category.toLowerCase() ===
-          category.toLowerCase();
+        item.category.toLowerCase() === category.toLowerCase();
 
       const matchesSearch =
-        item.title
-          .toLowerCase()
-          .includes(query) ||
-        formatCategory(item.category)
-          .toLowerCase()
-          .includes(query);
+        item.title.toLowerCase().includes(query) ||
+        formatCategory(item.category).toLowerCase().includes(query);
 
-      return (
-        matchesCategory && matchesSearch
-      );
+      return matchesCategory && matchesSearch;
     });
   }, [items, search, category]);
 
@@ -263,14 +213,9 @@ export default function HomeScreen() {
     if (loading && items.length === 0) {
       return (
         <View style={styles.stateContainer}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.stateText}>
-            Loading listings...
-          </Text>
+          <Text style={styles.stateText}>Loading listings...</Text>
         </View>
       );
     }
@@ -284,21 +229,12 @@ export default function HomeScreen() {
             color={colors.textMuted}
           />
 
-          <Text style={styles.stateTitle}>
-            Unable to load listings
-          </Text>
+          <Text style={styles.stateTitle}>Unable to load listings</Text>
 
-          <Text style={styles.stateText}>
-            {error}
-          </Text>
+          <Text style={styles.stateText}>{error}</Text>
 
-          <Pressable
-            style={styles.retryButton}
-            onPress={retry}
-          >
-            <Text style={styles.retryText}>
-              Try Again
-            </Text>
+          <Pressable style={styles.retryButton} onPress={retry}>
+            <Text style={styles.retryText}>Try Again</Text>
           </Pressable>
         </View>
       );
@@ -306,15 +242,9 @@ export default function HomeScreen() {
 
     return (
       <View style={styles.stateContainer}>
-        <Ionicons
-          name="search-outline"
-          size={40}
-          color={colors.textMuted}
-        />
+        <Ionicons name="search-outline" size={40} color={colors.textMuted} />
 
-        <Text style={styles.stateTitle}>
-          No listings found.
-        </Text>
+        <Text style={styles.stateTitle}>No listings found.</Text>
 
         <Text style={styles.stateText}>
           {nextCursor
@@ -328,32 +258,17 @@ export default function HomeScreen() {
   /* ---------- Pagination Footer ---------- */
 
   const renderFooter = () => {
-    if (
-      loading &&
-      request.mode === "more"
-    ) {
-      return (
-        <ActivityIndicator
-          style={styles.footer}
-          color={colors.primary}
-        />
-      );
+    if (loading && request.mode === "more") {
+      return <ActivityIndicator style={styles.footer} color={colors.primary} />;
     }
 
     if (error && items.length > 0) {
       return (
         <View style={styles.footer}>
-          <Text style={styles.stateText}>
-            {error}
-          </Text>
+          <Text style={styles.stateText}>{error}</Text>
 
-          <Pressable
-            onPress={retry}
-            style={styles.retryButton}
-          >
-            <Text style={styles.retryText}>
-              Retry
-            </Text>
+          <Pressable onPress={retry} style={styles.retryButton}>
+            <Text style={styles.retryText}>Retry</Text>
           </Pressable>
         </View>
       );
@@ -367,9 +282,7 @@ export default function HomeScreen() {
             disabled={loading}
             style={styles.loadMoreButton}
           >
-            <Text style={styles.loadMoreText}>
-              Load More
-            </Text>
+            <Text style={styles.loadMoreText}>Load More</Text>
           </Pressable>
         </View>
       );
@@ -386,27 +299,16 @@ export default function HomeScreen() {
 
       {/* Header */}
 
-      <SafeAreaView
-        edges={["top"]}
-        style={styles.header}
-      >
-        <Text style={styles.headerTitle}>
-          Colegio De Marketplace
-        </Text>
+      <SafeAreaView edges={["top"]} style={styles.header}>
+        <Text style={styles.headerTitle}>Colegio De Marketplace</Text>
 
         <View style={styles.searchBar}>
-          <Ionicons
-            name="search-outline"
-            size={20}
-            color={colors.text}
-          />
+          <Ionicons name="search-outline" size={20} color={colors.text} />
 
           <TextInput
             style={styles.searchInput}
             placeholder="Search NSTP Uniform..."
-            placeholderTextColor={
-              colors.textMuted
-            }
+            placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
             returnKeyType="search"
@@ -429,20 +331,11 @@ export default function HomeScreen() {
             return (
               <Pressable
                 key={item}
-                onPress={() =>
-                  setCategory(item)
-                }
-                style={[
-                  styles.chip,
-                  active && styles.chipActive,
-                ]}
+                onPress={() => setCategory(item)}
+                style={[styles.chip, active && styles.chipActive]}
               >
                 <Text
-                  style={[
-                    styles.chipText,
-                    active &&
-                      styles.chipTextActive,
-                  ]}
+                  style={[styles.chipText, active && styles.chipTextActive]}
                 >
                   {item}
                 </Text>
@@ -462,16 +355,10 @@ export default function HomeScreen() {
         columnWrapperStyle={styles.row}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        refreshing={
-          loading &&
-          request.mode === "refresh"
-        }
+        refreshing={loading && request.mode === "refresh"}
         onRefresh={refreshListings}
         onEndReached={() => {
-          if (
-            !error &&
-            listings.length > 0
-          ) {
+          if (!error && listings.length > 0) {
             loadMore();
           }
         }}
@@ -483,17 +370,11 @@ export default function HomeScreen() {
                 id: item.id,
                 title: item.title,
                 price: Number(item.price),
-                condition: formatCondition(
-                  item.condition
-                ),
-                category: formatCategory(
-                  item.category
-                ),
+                condition: formatCondition(item.condition),
+                category: formatCategory(item.category),
               }}
               coverUrl={item.cover_url}
-              onClick={() =>
-                navigateToItem(item)
-              }
+              onClick={() => navigateToItem(item)}
             />
           </View>
         )}
@@ -523,7 +404,7 @@ const styles = StyleSheet.create({
 
   headerTitle: {
     color: colors.textGreenBg,
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "700",
     marginTop: 12,
     marginBottom: 14,

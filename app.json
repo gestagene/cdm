@@ -27,6 +27,14 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
+      "expo-font",
+      "expo-secure-store",
+      [
+        "@rbayuokt/expo-face-vision",
+        {
+          "cameraPermission": "Allow CDM to access your camera for student verification."
+        }
+      ],
       "expo-secure-store",
       ["./plugins/withFirebaseBom.js", { "bom": "34.19.0" }],
       "@react-native-firebase/app",

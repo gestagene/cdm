@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Stack } from "expo-router";
 
 import {
@@ -11,6 +12,10 @@ import {
 import { colors } from "../constants/theme";
 import { AuthProvider } from "../context/AuthContext";
 import { useAuth } from "../hooks/useAuth";
+
+import {
+  initializeVerificationStorage,
+} from "../utils/verificationFiles";
 
 /* ---------- ROOT NAVIGATION ---------- */
 
@@ -89,6 +94,7 @@ function RootNavigator() {
       <Stack.Protected guard={isAuthenticated}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="item" />
+        <Stack.Screen name="verification" />
       </Stack.Protected>
     </Stack>
   );
@@ -97,6 +103,19 @@ function RootNavigator() {
 /* ---------- ROOT PROVIDER ---------- */
 
 export default function RootLayout() {
+  /* ---------- VERIFICATION STORAGE ---------- */
+
+  useEffect(() => {
+    try {
+      initializeVerificationStorage();
+    } catch (error) {
+      console.error(
+        "STARTUP VERIFICATION CLEANUP FAILED:",
+        error
+      );
+    }
+  }, []);
+
   return (
     <AuthProvider>
       <RootNavigator />

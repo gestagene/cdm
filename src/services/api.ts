@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 
 import { ACCOUNT_API_URL } from "../constants/api";
@@ -287,23 +288,32 @@ export async function request<T>(
       "application/json";
   }
 
-  let response: Response;
+  let response: Pick<
+    Response,
+    "ok" | "status" | "json"
+  >;
 
   try {
-    response = await fetch(
-      `${API_URL}${path}`,
-      {
+    const url = `${API_URL}${path}`;
+
+    if (form) {
+      response = await expoFetch(url, {
         method,
         headers,
         signal,
-
+        body: form,
+      });
+    } else {
+      response = await fetch(url, {
+        method,
+        headers,
+        signal,
         body:
-          form ??
-          (body !== undefined
+          body !== undefined
             ? JSON.stringify(body)
-            : undefined),
-      }
-    );
+            : undefined,
+      });
+    }
   } catch (error) {
     if (signal?.aborted) {
       throw error;
@@ -315,12 +325,10 @@ export async function request<T>(
     );
   }
 
-  /* ---------- Handle Expired Tokens ---------- */
+  /* ---------- HANDLE EXPIRED TOKENS ---------- */
 
   if (response.status === 401 && auth) {
     if (retry) {
-      // Another request may already have renewed the token.
-
       if (
         tokenStore.access &&
         tokenStore.access !== accessToken
@@ -349,13 +357,13 @@ export async function request<T>(
     );
   }
 
-  /* ---------- Empty Response ---------- */
+  /* ---------- EMPTY RESPONSE ---------- */
 
   if (response.status === 204) {
     return undefined as T;
   }
 
-  /* ---------- Parse Response ---------- */
+  /* ---------- PARSE RESPONSE ---------- */
 
   const data = await response
     .json()
