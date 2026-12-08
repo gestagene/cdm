@@ -23,14 +23,13 @@ import type { VerificationStatusResponse } from "../../types/verification";
 
 /* ---------- TYPES ---------- */
 
-type Screen = "profile" | "edit" | "saved" | "listed";
+type Screen = "profile" | "edit" | "saved";
 
 /* ---------- SCREEN TITLES ---------- */
 
 const titles: Record<Exclude<Screen, "profile">, string> = {
   edit: "Edit Profile",
   saved: "Saved Items",
-  listed: "Listed Items",
 };
 
 /* ---------- PROFILE SCREEN ---------- */
@@ -213,7 +212,7 @@ export default function Profile() {
   const menu = [
     {
       label: "My Listings",
-      onPress: () => setScreen("listed"),
+      onPress: () => router.push("/my-listings"),
     },
     {
       label: "Saved Items",
@@ -443,25 +442,6 @@ export default function Profile() {
 
           <Text style={styles.emptyText}>
             Saved item integration is not yet available.
-          </Text>
-        </View>
-      )}
-
-      {/* ---------- MY LISTINGS ---------- */}
-
-      {screen === "listed" && (
-        <View style={styles.emptyContainer}>
-          <Ionicons
-            name="pricetags-outline"
-            size={48}
-            color={colors.textMuted}
-          />
-
-          <Text style={styles.emptyTitle}>My Listings</Text>
-
-          <Text style={styles.emptyText}>
-            Your personal listings will appear here after the Sell feature is
-            integrated.
           </Text>
         </View>
       )}
