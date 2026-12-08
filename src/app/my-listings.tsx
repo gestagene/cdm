@@ -1,4 +1,3 @@
-
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -79,12 +78,14 @@ const STATUS_CONFIG: Record<
 };
 
 function getStatusConfig(status: string) {
-  return STATUS_CONFIG[status] ?? {
-    label: status ? formatCategory(status) : "Unknown",
-    color: colors.textMuted,
-    background: colors.surface,
-    icon: "information-circle-outline" as const,
-  };
+  return (
+    STATUS_CONFIG[status] ?? {
+      label: status ? formatCategory(status) : "Unknown",
+      color: colors.textMuted,
+      background: colors.surface,
+      icon: "information-circle-outline" as const,
+    }
+  );
 }
 
 /* ---------- REJECTION REASONS ---------- */
@@ -118,21 +119,13 @@ function formatDate(value: string) {
 
 /* ---------- LISTING IMAGE ---------- */
 
-function ListingThumbnail({
-  uri,
-}: {
-  uri?: string;
-}) {
+function ListingThumbnail({ uri }: { uri?: string }) {
   const [failed, setFailed] = useState(false);
 
   if (!uri || failed) {
     return (
       <View style={styles.thumbnailPlaceholder}>
-        <Ionicons
-          name="image-outline"
-          size={30}
-          color={colors.textMuted}
-        />
+        <Ionicons name="image-outline" size={30} color={colors.textMuted} />
       </View>
     );
   }
@@ -160,9 +153,7 @@ function ListingCard({
   const isActive = item.status === "active";
 
   const cover = isActive
-    ? [...item.images].sort(
-        (a, b) => a.position - b.position
-      )[0]?.url
+    ? [...item.images].sort((a, b) => a.position - b.position)[0]?.url
     : undefined;
 
   return (
@@ -171,49 +162,27 @@ function ListingCard({
         activeOpacity={0.7}
         disabled={!isActive}
         onPress={onPress}
-        accessibilityRole={
-          isActive ? "button" : undefined
-        }
+        accessibilityRole={isActive ? "button" : undefined}
         style={styles.cardMain}
       >
-        <ListingThumbnail
-          key={cover ?? "placeholder"}
-          uri={cover}
-        />
+        <ListingThumbnail key={cover ?? "placeholder"} uri={cover} />
 
         <View style={styles.cardInfo}>
           <View
-            style={[
-              styles.statusBadge,
-              { backgroundColor: status.background },
-            ]}
+            style={[styles.statusBadge, { backgroundColor: status.background }]}
           >
-            <Ionicons
-              name={status.icon}
-              size={13}
-              color={status.color}
-            />
+            <Ionicons name={status.icon} size={13} color={status.color} />
 
-            <Text
-              style={[
-                styles.statusText,
-                { color: status.color },
-              ]}
-            >
+            <Text style={[styles.statusText, { color: status.color }]}>
               {status.label}
             </Text>
           </View>
 
-          <Text
-            style={styles.listingTitle}
-            numberOfLines={2}
-          >
+          <Text style={styles.listingTitle} numberOfLines={2}>
             {item.title}
           </Text>
 
-          <Text style={styles.price}>
-            ₱ {formatPrice(item.price)}
-          </Text>
+          <Text style={styles.price}>₱ {formatPrice(item.price)}</Text>
 
           <Text style={styles.metadata}>
             {formatCategory(item.category)}
@@ -221,27 +190,17 @@ function ListingCard({
             {formatCondition(item.condition)}
           </Text>
 
-          <Text style={styles.date}>
-            Created {formatDate(item.created_at)}
-          </Text>
+          <Text style={styles.date}>Created {formatDate(item.created_at)}</Text>
         </View>
 
         {isActive && (
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={colors.textMuted}
-          />
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
         )}
       </TouchableOpacity>
 
       {item.status === "pending" && (
         <View style={styles.statusNotice}>
-          <Ionicons
-            name="time-outline"
-            size={17}
-            color="#8A6A00"
-          />
+          <Ionicons name="time-outline" size={17} color="#8A6A00" />
 
           <Text style={styles.pendingNotice}>
             Your listing is awaiting image moderation.
@@ -265,16 +224,10 @@ function ListingCard({
 
       {item.status === "rejected" && (
         <View style={styles.rejectionNotice}>
-          <Ionicons
-            name="alert-circle-outline"
-            size={18}
-            color="#B91C1C"
-          />
+          <Ionicons name="alert-circle-outline" size={18} color="#B91C1C" />
 
           <View style={styles.noticeContent}>
-            <Text style={styles.rejectionTitle}>
-              Listing rejected
-            </Text>
+            <Text style={styles.rejectionTitle}>Listing rejected</Text>
 
             <Text style={styles.rejectionText}>
               {formatRejectReason(item.reject_reason)}
@@ -295,21 +248,17 @@ export default function MyListings() {
 
   const userId = user?.id;
 
-  const [listings, setListings] =
-    useState<ListingOwner[]>([]);
+  const [listings, setListings] = useState<ListingOwner[]>([]);
 
-  const [loadedUserId, setLoadedUserId] =
-    useState<string | null>(null);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
 
-  const [filter, setFilter] =
-    useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("all");
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const requestRef =
-    useRef<AbortController | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
 
   const loadListings = useCallback(
     async (isRefresh = false) => {
@@ -324,18 +273,12 @@ export default function MyListings() {
       setRefreshing(isRefresh);
       setError(null);
 
-      let timeoutId:
-        | ReturnType<typeof setTimeout>
-        | undefined;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
       try {
         const timeout = new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => {
-            reject(
-              new Error(
-                "The request timed out. Please try again."
-              )
-            );
+            reject(new Error("The request timed out. Please try again."));
 
             controller.abort();
           }, 20_000);
@@ -346,10 +289,7 @@ export default function MyListings() {
           timeout,
         ]);
 
-        if (
-          requestRef.current === controller &&
-          !controller.signal.aborted
-        ) {
+        if (requestRef.current === controller && !controller.signal.aborted) {
           setListings(result);
           setLoadedUserId(userId);
         }
@@ -358,7 +298,7 @@ export default function MyListings() {
           setError(
             requestError instanceof Error
               ? requestError.message
-              : "Unable to load your listings."
+              : "Unable to load your listings.",
           );
         }
       } finally {
@@ -373,7 +313,7 @@ export default function MyListings() {
         }
       }
     },
-    [userId]
+    [userId],
   );
 
   /* ---------- REFRESH ON SCREEN FOCUS ---------- */
@@ -397,31 +337,26 @@ export default function MyListings() {
         requestRef.current = null;
         controller?.abort();
       };
-    }, [loadListings])
+    }, [loadListings]),
   );
 
   /* ---------- FILTERED RESULTS ---------- */
 
-  const ownListings =
-    loadedUserId === userId ? listings : [];
+  const ownListings = loadedUserId === userId ? listings : [];
 
   const activeCount = ownListings.filter(
-    (item) => item.status === "active"
+    (item) => item.status === "active",
   ).length;
 
   const filteredListings =
     filter === "all"
       ? ownListings
-      : ownListings.filter(
-          (item) => item.status === filter
-        );
+      : ownListings.filter((item) => item.status === filter);
 
   const getCount = (value: Filter) =>
     value === "all"
       ? ownListings.length
-      : ownListings.filter(
-          (item) => item.status === value
-        ).length;
+      : ownListings.filter((item) => item.status === value).length;
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -435,28 +370,17 @@ export default function MyListings() {
 
   return (
     <View style={styles.container}>
-      <View
-        style={[
-          styles.header,
-          { paddingTop: insets.top + 16 },
-        ]}
-      >
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <TouchableOpacity
           onPress={goBack}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Ionicons
-            name="chevron-back"
-            size={26}
-            color={colors.textGreenBg}
-          />
+          <Ionicons name="chevron-back" size={26} color={colors.textGreenBg} />
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>
-          My Listings
-        </Text>
+        <Text style={styles.headerTitle}>My Listings</Text>
 
         <TouchableOpacity
           disabled={loading || refreshing}
@@ -468,10 +392,7 @@ export default function MyListings() {
           accessibilityLabel="Refresh listings"
         >
           {refreshing ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.textGreenBg}
-            />
+            <ActivityIndicator size="small" color={colors.textGreenBg} />
           ) : (
             <Ionicons
               name="refresh-outline"
@@ -484,14 +405,9 @@ export default function MyListings() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.stateMessage}>
-            Loading your listings...
-          </Text>
+          <Text style={styles.stateMessage}>Loading your listings...</Text>
         </View>
       ) : (
         <FlatList
@@ -514,45 +430,6 @@ export default function MyListings() {
           }
           ListHeaderComponent={
             <>
-              <View style={styles.summaryRow}>
-                <View style={styles.summaryCard}>
-                  <Ionicons
-                    name="pricetags-outline"
-                    size={22}
-                    color={colors.primary}
-                  />
-
-                  <Text style={styles.summaryNumber}>
-                    {ownListings.length}
-                  </Text>
-
-                  <Text style={styles.summaryLabel}>
-                    Total listings
-                  </Text>
-                </View>
-
-                <View style={styles.summaryCard}>
-                  <Ionicons
-                    name="checkmark-circle-outline"
-                    size={22}
-                    color={colors.primary}
-                  />
-
-                  <Text
-                    style={[
-                      styles.summaryNumber,
-                      { color: colors.primary },
-                    ]}
-                  >
-                    {activeCount}
-                  </Text>
-
-                  <Text style={styles.summaryLabel}>
-                    Active listings
-                  </Text>
-                </View>
-              </View>
-
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -560,32 +437,26 @@ export default function MyListings() {
                 contentContainerStyle={styles.filterContent}
               >
                 {FILTERS.map((option) => {
-                  const selected =
-                    filter === option.value;
+                  const selected = filter === option.value;
 
                   return (
                     <TouchableOpacity
                       key={option.value}
-                      onPress={() =>
-                        setFilter(option.value)
-                      }
+                      onPress={() => setFilter(option.value)}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                       style={[
                         styles.filterChip,
-                        selected &&
-                          styles.selectedFilter,
+                        selected && styles.selectedFilter,
                       ]}
                     >
                       <Text
                         style={[
                           styles.filterLabel,
-                          selected &&
-                            styles.selectedFilterLabel,
+                          selected && styles.selectedFilterLabel,
                         ]}
                       >
-                        {option.label} (
-                        {getCount(option.value)})
+                        {option.label} ({getCount(option.value)})
                       </Text>
                     </TouchableOpacity>
                   );
@@ -600,13 +471,9 @@ export default function MyListings() {
                     color={colors.error}
                   />
 
-                  <Text style={styles.emptyTitle}>
-                    Unable to load listings
-                  </Text>
+                  <Text style={styles.emptyTitle}>Unable to load listings</Text>
 
-                  <Text style={styles.stateMessage}>
-                    {error}
-                  </Text>
+                  <Text style={styles.stateMessage}>{error}</Text>
 
                   <TouchableOpacity
                     style={styles.primaryButton}
@@ -615,9 +482,7 @@ export default function MyListings() {
                       void loadListings(true);
                     }}
                   >
-                    <Text style={styles.buttonText}>
-                      Try Again
-                    </Text>
+                    <Text style={styles.buttonText}>Try Again</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -700,9 +565,8 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     color: colors.textGreenBg,
-    fontSize: 24,
+    fontSize: 18,
     fontWeight: "800",
-    letterSpacing: 1,
   },
 
   listContent: {
