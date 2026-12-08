@@ -1,8 +1,4 @@
-export type APICondition =
-  | "new"
-  | "like_new"
-  | "good"
-  | "fair";
+export type APICondition = "new" | "like_new" | "good" | "fair";
 
 export interface ListingSummary {
   id: string;
@@ -26,6 +22,7 @@ export interface ListingImage {
 
 export interface ListingDetails {
   id: string;
+  seller_name: string;
   title: string;
   price: string | number;
   description: string | null;
