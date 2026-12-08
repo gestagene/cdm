@@ -346,8 +346,6 @@ export default function MyListings() {
   const { user } = useAuth();
   const userId = user?.id;
 
-  /* ---------- LISTING STATE ---------- */
-
   const [listings, setListings] = useState<ListingOwner[]>([]);
 
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
@@ -677,45 +675,6 @@ export default function MyListings() {
           }
           ListHeaderComponent={
             <>
-              {/* ---------- SUMMARY CARDS ---------- */}
-
-              <View style={styles.summaryRow}>
-                <View style={styles.summaryCard}>
-                  <Ionicons
-                    name="pricetags-outline"
-                    size={22}
-                    color={colors.primary}
-                  />
-
-                  <Text style={styles.summaryNumber}>{ownListings.length}</Text>
-
-                  <Text style={styles.summaryLabel}>Total listings</Text>
-                </View>
-
-                <View style={styles.summaryCard}>
-                  <Ionicons
-                    name="checkmark-circle-outline"
-                    size={22}
-                    color={colors.primary}
-                  />
-
-                  <Text
-                    style={[
-                      styles.summaryNumber,
-                      {
-                        color: colors.primary,
-                      },
-                    ]}
-                  >
-                    {activeCount}
-                  </Text>
-
-                  <Text style={styles.summaryLabel}>Active listings</Text>
-                </View>
-              </View>
-
-              {/* ---------- STATUS FILTERS ---------- */}
-
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -868,9 +827,8 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     color: colors.textGreenBg,
-    fontSize: 24,
+    fontSize: 18,
     fontWeight: "800",
-    letterSpacing: 1,
   },
 
   listContent: {
@@ -1020,7 +978,7 @@ const styles = StyleSheet.create({
 
   sellButton: {
     backgroundColor: colors.primary,
-    borderRadius: 12,
+    borderRadius: 25,
     paddingVertical: 12,
     paddingHorizontal: 16,
     flexDirection: "row",
@@ -1182,13 +1140,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 25,
     marginTop: 4,
   },
 
   buttonText: {
     color: colors.textGreenBg,
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: "bold",
   },
 });
