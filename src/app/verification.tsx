@@ -1,10 +1,5 @@
 import LiveSelfieCamera from "../components/LiveSelfieCamera";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -19,14 +14,9 @@ import {
   View,
 } from "react-native";
 
-import {
-  CameraView,
-  useCameraPermissions,
-} from "expo-camera";
+import { CameraView, useCameraPermissions } from "expo-camera";
 
-import type {
-  CameraCapturedPicture,
-} from "expo-camera";
+import type { CameraCapturedPicture } from "expo-camera";
 
 import type { Directory } from "expo-file-system";
 
@@ -53,8 +43,15 @@ import {
 } from "../utils/verificationFiles";
 
 import { useAuth } from "../hooks/useAuth";
-import { getVerificationStatus, submitVerification, getRejectionMessage } from "../services/verificationService";
-import type { VerificationResponse, VerificationStatusResponse } from "../types/verification";
+import {
+  getVerificationStatus,
+  submitVerification,
+  getRejectionMessage,
+} from "../services/verificationService";
+import type {
+  VerificationResponse,
+  VerificationStatusResponse,
+} from "../types/verification";
 
 /* ---------- TYPES ---------- */
 
@@ -67,6 +64,30 @@ type CapturedFile = {
   width: number;
   height: number;
 };
+
+/* ---------- DESIGN TOKENS ----------
+ * Typography is taken from Step 1 (ID capture) and reused on every step,
+ * so titles, descriptions and labels look identical throughout the flow.
+ */
+
+const type = {
+  title: { fontSize: 18, fontWeight: "800" as const },
+  body: { fontSize: 12, lineHeight: 18, fontWeight: "400" as const },
+  label: { fontSize: 13, fontWeight: "600" as const },
+  button: { fontSize: 15, fontWeight: "700" as const },
+  buttonSecondary: { fontSize: 14, fontWeight: "600" as const },
+  caption: { fontSize: 11, lineHeight: 16, fontWeight: "400" as const },
+};
+
+const feedback = {
+  successBg: "#E8F5E9",
+  successBorder: "#A5D6A7",
+  errorBg: "#FEE2E2",
+  errorBorder: "#FCA5A5",
+  errorText: "#B91C1C",
+};
+
+const SCAN_HINT = "Position your student ID inside the frame.";
 
 /* ---------- VERIFICATION SCREEN ---------- */
 
@@ -81,8 +102,7 @@ export default function Verification() {
 function VerificationScreen() {
   const detector = useFaceDetection();
   const detectorRef = useRef(detector);
-  const [, setStudentNumber] =
-    useState<string | null>(null);
+  const [, setStudentNumber] = useState<string | null>(null);
 
   useEffect(() => {
     detectorRef.current = detector;
@@ -90,14 +110,11 @@ function VerificationScreen() {
 
   const validationLock = useRef(false);
 
-  const [isValidating, setIsValidating] =
-    useState(false);
+  const [isValidating, setIsValidating] = useState(false);
 
-  const [validation, setValidation] =
-    useState<IDValidationResult | null>(null);
+  const [validation, setValidation] = useState<IDValidationResult | null>(null);
 
-  const [validatedUri, setValidatedUri] =
-    useState<string | null>(null);
+  const [validatedUri, setValidatedUri] = useState<string | null>(null);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -110,28 +127,23 @@ function VerificationScreen() {
   // Dedicated folder for this verification attempt.
   const sessionDirectory = useRef<Directory | null>(null);
 
-  const [permission, requestPermission] =
-    useCameraPermissions();
+  const [permission, requestPermission] = useCameraPermissions();
 
   const [step, setStep] = useState<Step>("id");
 
-  const [storageReady, setStorageReady] =
-    useState(false);
+  const [storageReady, setStorageReady] = useState(false);
 
-  const [storageError, setStorageError] =
-    useState(false);
+  const [storageError, setStorageError] = useState(false);
 
-  const [cameraReady, setCameraReady] =
-    useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
 
-  const [isCapturing, setIsCapturing] =
-    useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
 
-  const [autoScanEnabled, setAutoScanEnabled] = useState(true);
-  const [scanMessage, setScanMessage] = useState(
-    "Position your student ID inside the frame."
+  const [autoScanEnabled, setAutoScanEnabled] = useState(false);
+  const [scanMessage, setScanMessage] = useState(SCAN_HINT);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState === "active",
   );
-  const [appActive, setAppActive] = useState(AppState.currentState === "active");
   const prevalidatedPhoto = useRef<{
     uri: string;
     result: IDValidationResult;
@@ -144,48 +156,54 @@ function VerificationScreen() {
     return () => subscription.remove();
   }, []);
 
-  const [cameraError, setCameraError] =
-    useState<string | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
 
-  const [cameraSession, setCameraSession] =
-    useState(0);
+  const [cameraSession, setCameraSession] = useState(0);
 
-  const [preview, setPreview] =
-    useState<CameraCapturedPicture | null>(null);
+  const [preview, setPreview] = useState<CameraCapturedPicture | null>(null);
 
-  const [idFile, setIdFile] =
-    useState<CapturedFile | null>(null);
+  const [idFile, setIdFile] = useState<CapturedFile | null>(null);
 
-  const [selfieFile, setSelfieFile] =
-    useState<CapturedFile | null>(null);
+  const [selfieFile, setSelfieFile] = useState<CapturedFile | null>(null);
 
   const { refreshUser } = useAuth();
-  const [serverStatus, setServerStatus] = useState<VerificationStatusResponse | null>(null);
+  const [serverStatus, setServerStatus] =
+    useState<VerificationStatusResponse | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusRetry, setStatusRetry] = useState(0);
-  const [submissionResult, setSubmissionResult] = useState<VerificationResponse | null>(null);
+  const [submissionResult, setSubmissionResult] =
+    useState<VerificationResponse | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitLock = useRef(false);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
     const controller = new AbortController();
-    void getVerificationStatus(controller.signal).then((status) => {
-      if (controller.signal.aborted) return;
-      setServerStatus(status);
-      setStatusError(null);
-      if (status.id_verified) void refreshUser().catch(() => {});
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setStatusError(error instanceof Error ? error.message : "Unable to load verification status.");
-      }
-    });
+    void getVerificationStatus(controller.signal)
+      .then((status) => {
+        if (controller.signal.aborted) return;
+        setServerStatus(status);
+        setStatusError(null);
+        if (status.id_verified) void refreshUser().catch(() => {});
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setStatusError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load verification status.",
+          );
+        }
+      });
     return () => controller.abort();
   }, [statusRetry, refreshUser]);
 
   useEffect(() => {
     if (!isSubmitting) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => true,
+    );
     return () => subscription.remove();
   }, [isSubmitting]);
 
@@ -196,18 +214,26 @@ function VerificationScreen() {
   };
 
   const handleSubmit = async () => {
-    if (submitLock.current || !idFile || !selfieFile || submissionResult) return;
+    if (submitLock.current || !idFile || !selfieFile || submissionResult)
+      return;
     submitLock.current = true;
     setIsSubmitting(true);
     try {
       const current = await getVerificationStatus();
       if (!isMounted.current) return;
       setServerStatus(current);
-      if (current.id_verified || current.latest_status === "pending" || current.attempts_left <= 0) {
+      if (
+        current.id_verified ||
+        current.latest_status === "pending" ||
+        current.attempts_left <= 0
+      ) {
         if (current.id_verified) await refreshUser().catch(() => {});
         return;
       }
-      const result = await submitVerification({ studentId: idFile, selfie: selfieFile });
+      const result = await submitVerification({
+        studentId: idFile,
+        selfie: selfieFile,
+      });
       if (!isMounted.current) return;
       setSubmissionResult(result);
       deleteVerificationPhoto(idFile.uri);
@@ -224,11 +250,21 @@ function VerificationScreen() {
         try {
           await refreshUser();
         } catch {
-          if (isMounted.current) Alert.alert("Verified", "Your ID was approved. Refresh your account details later.");
+          if (isMounted.current)
+            Alert.alert(
+              "Verified",
+              "Your ID was approved. Refresh your account details later.",
+            );
         }
       }
     } catch (error) {
-      if (isMounted.current) Alert.alert("Verification request", error instanceof Error ? error.message : "Unable to submit verification. Check your status before retrying.");
+      if (isMounted.current)
+        Alert.alert(
+          "Verification request",
+          error instanceof Error
+            ? error.message
+            : "Unable to submit verification. Check your status before retrying.",
+        );
     } finally {
       submitLock.current = false;
       if (isMounted.current) setIsSubmitting(false);
@@ -249,8 +285,7 @@ function VerificationScreen() {
       if (cancelled || !isMounted.current) return;
 
       try {
-        sessionDirectory.current =
-          createVerificationSession();
+        sessionDirectory.current = createVerificationSession();
 
         setStorageReady(true);
         setStorageError(false);
@@ -278,27 +313,19 @@ function VerificationScreen() {
     try {
       if (
         sessionDirectory.current &&
-        !clearVerificationSession(
-          sessionDirectory.current
-        )
+        !clearVerificationSession(sessionDirectory.current)
       ) {
-        throw new Error(
-          "Unable to clean previous session."
-        );
+        throw new Error("Unable to clean previous session.");
       }
 
-      sessionDirectory.current =
-        createVerificationSession();
+      sessionDirectory.current = createVerificationSession();
 
       setStorageError(false);
       setStorageReady(true);
     } catch (error) {
       console.error("STORAGE RETRY FAILED:", error);
 
-      Alert.alert(
-        "Storage Error",
-        "Unable to prepare temporary storage."
-      );
+      Alert.alert("Storage Error", "Unable to prepare temporary storage.");
     }
   };
 
@@ -313,15 +340,12 @@ function VerificationScreen() {
 
       const result = await requestPermission();
 
-      console.log(
-        "CAMERA PERMISSION:",
-        result.granted
-      );
+      console.log("CAMERA PERMISSION:", result.granted);
 
       if (!result.granted) {
         Alert.alert(
           "Permission Required",
-          "Camera access is required to capture your photos."
+          "Camera access is required to capture your photos.",
         );
       }
     } catch (error) {
@@ -331,91 +355,108 @@ function VerificationScreen() {
 
   /* ---------- CAMERA CAPTURE ---------- */
 
-  const capturePhoto = useCallback(async (automatic = false) => {
-    const camera = cameraRef.current;
-    const directory = sessionDirectory.current;
-    if (!camera || !cameraReady || captureLock.current ||
-        !directory || step !== "id" || preview ||
-        AppState.currentState !== "active") return;
+  const capturePhoto = useCallback(
+    async (automatic = false) => {
+      const camera = cameraRef.current;
+      const directory = sessionDirectory.current;
+      if (
+        !camera ||
+        !cameraReady ||
+        captureLock.current ||
+        !directory ||
+        step !== "id" ||
+        preview ||
+        AppState.currentState !== "active"
+      )
+        return;
 
-    const sessionActive = () =>
-      isMounted.current &&
-      sessionDirectory.current === directory &&
-      cameraRef.current === camera &&
-      AppState.currentState === "active";
+      const sessionActive = () =>
+        isMounted.current &&
+        sessionDirectory.current === directory &&
+        cameraRef.current === camera &&
+        AppState.currentState === "active";
 
-    let originalUri: string | null = null;
-    let storedUri: string | null = null;
-    captureLock.current = true;
-    setIsCapturing(true);
+      let originalUri: string | null = null;
+      let storedUri: string | null = null;
+      captureLock.current = true;
+      setIsCapturing(true);
 
-    try {
-      if (automatic) setScanMessage("Hold still. Scanning student ID...");
-      const photo = await camera.takePictureAsync({
-        quality: 0.95,
-        base64: false,
-        exif: false,
-      });
-      if (!photo?.uri) throw new Error("No image returned.");
-      if (__DEV__) {
-      console.log("ID IMAGE RESOLUTION:", photo.width, "x", photo.height);
-    }
-      originalUri = photo.uri;
-      if (!sessionActive()) return;
-
-      let automaticResult: IDValidationResult | null = null;
-      if (automatic) {
-        const idResult = await validateStudentID(originalUri);
-        if (!sessionActive()) return;
-        if (!idResult.valid || !idResult.studentNumber) {
-          setScanMessage(idResult.message);
-          console.log("AUTO ID SCAN: RETRY");
-          return;
+      try {
+        if (automatic) setScanMessage("Hold still. Scanning student ID...");
+        const photo = await camera.takePictureAsync({
+          quality: 0.95,
+          base64: false,
+          exif: false,
+        });
+        if (!photo?.uri) throw new Error("No image returned.");
+        if (__DEV__) {
+          console.log("ID IMAGE RESOLUTION:", photo.width, "x", photo.height);
         }
-        const result = await detectorRef.current.detectFaces(originalUri);
+        originalUri = photo.uri;
         if (!sessionActive()) return;
-        if (!result || result.faces.length !== 1) {
-          setScanMessage(!result
-            ? "Portrait scanner unavailable. Try again."
-            : result.faces.length === 0
-              ? "Portrait not detected. Move closer and avoid glare."
-              : "Keep only your student ID visible.");
-          return;
-        }
-        automaticResult = {
-          ...idResult,
-          valid: true,
-          message: "CDM ID text, student number and portrait detected.",
-        };
-      }
 
-      storedUri = storeVerificationPhoto(originalUri, directory, "id");
-      originalUri = null; // The source was moved, not copied.
-      if (!sessionActive()) return;
-      prevalidatedPhoto.current = automaticResult
-        ? { uri: storedUri, result: automaticResult }
-        : null;
-      setCameraReady(false);
-      setValidation(null);
-      setValidatedUri(null);
-      setIsValidating(true);
-      validationLock.current = true;
-      setPreview({ ...photo, uri: storedUri });
-      storedUri = null; // The review screen owns this file now.
-      console.log(automatic ? "AUTOMATIC ID CAPTURE SUCCESS" : "MANUAL ID CAPTURE SUCCESS");
-    } catch (error) {
-      console.error("ID CAPTURE ERROR:", error);
-      if (sessionActive()) {
-        if (automatic) setScanMessage("Unable to scan. Hold your ID steady.");
-        else Alert.alert("Capture Failed", "Unable to capture your student ID.");
+        let automaticResult: IDValidationResult | null = null;
+        if (automatic) {
+          const idResult = await validateStudentID(originalUri);
+          if (!sessionActive()) return;
+          if (!idResult.valid || !idResult.studentNumber) {
+            setScanMessage(idResult.message);
+            console.log("AUTO ID SCAN: RETRY");
+            return;
+          }
+          const result = await detectorRef.current.detectFaces(originalUri);
+          if (!sessionActive()) return;
+          if (!result || result.faces.length !== 1) {
+            setScanMessage(
+              !result
+                ? "Portrait scanner unavailable. Try again."
+                : result.faces.length === 0
+                  ? "Portrait not detected. Move closer and avoid glare."
+                  : "Keep only your student ID visible.",
+            );
+            return;
+          }
+          automaticResult = {
+            ...idResult,
+            valid: true,
+            message: "CDM ID text, student number and portrait detected.",
+          };
+        }
+
+        storedUri = storeVerificationPhoto(originalUri, directory, "id");
+        originalUri = null; // The source was moved, not copied.
+        if (!sessionActive()) return;
+        prevalidatedPhoto.current = automaticResult
+          ? { uri: storedUri, result: automaticResult }
+          : null;
+        setCameraReady(false);
+        setValidation(null);
+        setValidatedUri(null);
+        setIsValidating(true);
+        validationLock.current = true;
+        setPreview({ ...photo, uri: storedUri });
+        storedUri = null; // The review screen owns this file now.
+        console.log(
+          automatic
+            ? "AUTOMATIC ID CAPTURE SUCCESS"
+            : "MANUAL ID CAPTURE SUCCESS",
+        );
+      } catch (error) {
+        console.error("ID CAPTURE ERROR:", error);
+        if (sessionActive()) {
+          if (automatic) setScanMessage("Unable to scan. Hold your ID steady.");
+          else
+            Alert.alert("Capture Failed", "Unable to capture your student ID.");
+        }
+      } finally {
+        deleteVerificationPhoto(originalUri);
+        deleteVerificationPhoto(storedUri);
+        captureLock.current = false;
+        if (isMounted.current) setIsCapturing(false);
       }
-    } finally {
-      deleteVerificationPhoto(originalUri);
-      deleteVerificationPhoto(storedUri);
-      captureLock.current = false;
-      if (isMounted.current) setIsCapturing(false);
-    }
-  }, [cameraReady, step, preview]);
+    },
+    [cameraReady, step, preview],
+  );
 
   const capturePhotoRef = useRef(capturePhoto);
 
@@ -424,81 +465,88 @@ function VerificationScreen() {
   }, [capturePhoto]);
 
   useEffect(() => {
-    if (step !== "id" || !autoScanEnabled || !cameraReady ||
-        !storageReady || !permission?.granted || preview ||
-        cameraError || isCapturing || !appActive) return;
+    if (
+      step !== "id" ||
+      !autoScanEnabled ||
+      !cameraReady ||
+      !storageReady ||
+      !permission?.granted ||
+      preview ||
+      cameraError ||
+      isCapturing ||
+      !appActive
+    )
+      return;
     const timer = setTimeout(() => {
       void capturePhotoRef.current(true);
     }, 2500);
     return () => clearTimeout(timer);
-  }, [step, autoScanEnabled, cameraReady, storageReady,
-      permission?.granted, preview, cameraError, isCapturing,
-      cameraSession, appActive]);
+  }, [
+    step,
+    autoScanEnabled,
+    cameraReady,
+    storageReady,
+    permission?.granted,
+    preview,
+    cameraError,
+    isCapturing,
+    cameraSession,
+    appActive,
+  ]);
 
   const handleLiveSelfieCapture = (photo: {
-  uri: string;
-  width: number;
-  height: number;
-}) => {
-  if (
-    !isMounted.current ||
-    !sessionDirectory.current ||
-    step !== "selfie"
-  ) {
-    deleteVerificationPhoto(photo.uri);
-    return;
-  }
+    uri: string;
+    width: number;
+    height: number;
+  }) => {
+    if (!isMounted.current || !sessionDirectory.current || step !== "selfie") {
+      deleteVerificationPhoto(photo.uri);
+      return;
+    }
 
-  let storedUri: string | null = null;
+    let storedUri: string | null = null;
 
-  try {
-    storedUri = storeVerificationPhoto(
-      photo.uri,
-      sessionDirectory.current,
-      "selfie"
-    );
+    try {
+      storedUri = storeVerificationPhoto(
+        photo.uri,
+        sessionDirectory.current,
+        "selfie",
+      );
 
-    setValidation(null);
-    setValidatedUri(null);
-    setIsValidating(true);
+      setValidation(null);
+      setValidatedUri(null);
+      setIsValidating(true);
 
-    validationLock.current = true;
+      validationLock.current = true;
 
-    setPreview({
-      ...photo,
-      uri: storedUri,
-      format: "jpg",
-    });
+      setPreview({
+        ...photo,
+        uri: storedUri,
+        format: "jpg",
+      });
 
-    console.log("LIVE SELFIE CAPTURE SUCCESS");
-    if (__DEV__) {
-    console.log("SELFIE IMAGE RESOLUTION:", photo.width, "x", photo.height);
-}
-  } catch (error) {
-    deleteVerificationPhoto(photo.uri);
-    deleteVerificationPhoto(storedUri);
+      console.log("LIVE SELFIE CAPTURE SUCCESS");
+      if (__DEV__) {
+        console.log("SELFIE IMAGE RESOLUTION:", photo.width, "x", photo.height);
+      }
+    } catch (error) {
+      deleteVerificationPhoto(photo.uri);
+      deleteVerificationPhoto(storedUri);
 
-    validationLock.current = false;
+      validationLock.current = false;
 
-    setIsValidating(false);
+      setIsValidating(false);
 
-    setCameraSession(
-      (current) => current + 1
-    );
+      setCameraSession((current) => current + 1);
 
-    console.error(
-      "LIVE SELFIE CAPTURE FAILED:",
-      error
-    );
+      console.error("LIVE SELFIE CAPTURE FAILED:", error);
 
-    Alert.alert(
-      "Capture Failed",
-      "Unable to capture your selfie. Please try again."
-    );
-  }
-};
-
-
+      Alert.alert(
+        "Capture Failed",
+        "Unable to capture your selfie. Please try again.",
+      );
+    }
+  };
 
   /* ---------- PHOTO VALIDATION ---------- */
 
@@ -541,14 +589,12 @@ function VerificationScreen() {
         if (!idResult.valid) {
           outcome = idResult;
         } else {
-          const result =
-            await detectorRef.current.detectFaces(uri);
+          const result = await detectorRef.current.detectFaces(uri);
 
           if (!result) {
             outcome = {
               valid: false,
-              message:
-                "Face scanner unavailable. Please retake your photo.",
+              message: "Face scanner unavailable. Please retake your photo.",
             };
           } else if (result.faces.length === 0) {
             outcome = {
@@ -569,9 +615,9 @@ function VerificationScreen() {
               ...idResult,
               valid: true,
               message:
-              step === "id"
-              ? "CDM ID text, student number and portrait detected."
-              : "Face detected successfully.",
+                step === "id"
+                  ? "CDM ID text, student number and portrait detected."
+                  : "Face detected successfully.",
             };
           }
         }
@@ -593,7 +639,7 @@ function VerificationScreen() {
           "PHOTO VALIDATION:",
           step,
           outcome.valid ? "PASSED" : "FAILED",
-          outcome.message
+          outcome.message,
         );
       }
     }
@@ -623,33 +669,27 @@ function VerificationScreen() {
     const file: CapturedFile = {
       uri: preview.uri,
 
-      name:
-        step === "id"
-          ? "student-id.jpg"
-          : "selfie.jpg",
+      name: step === "id" ? "student-id.jpg" : "selfie.jpg",
 
       type: "image/jpeg",
       width: preview.width,
       height: preview.height,
     };
 
-if (step === "id") {
-  if (!validation?.studentNumber) {
-    Alert.alert(
-      "Missing Student Number",
-      "Please retake your student ID."
-    );
-    return;
-  }
+    if (step === "id") {
+      if (!validation?.studentNumber) {
+        Alert.alert("Missing Student Number", "Please retake your student ID.");
+        return;
+      }
 
       setStudentNumber(validation.studentNumber);
       setIdFile(file);
 
       setPreview(null);
-    setValidation(null);
-    setValidatedUri(null);
-    setIsValidating(false);
-    validationLock.current = false;
+      setValidation(null);
+      setValidatedUri(null);
+      setIsValidating(false);
+      validationLock.current = false;
       setCameraReady(false);
       setCameraError(null);
       setStep("selfie");
@@ -663,7 +703,7 @@ if (step === "id") {
     if (!idFile) {
       Alert.alert(
         "Missing Student ID",
-        "Please capture your student ID again."
+        "Please capture your student ID again.",
       );
 
       restartVerification();
@@ -692,17 +732,15 @@ if (step === "id") {
     }
     console.log("RETAKE PHOTO:", step);
     prevalidatedPhoto.current = null;
-    setScanMessage("Position your student ID inside the frame.");
+    setScanMessage(SCAN_HINT);
 
     // Delete the rejected photo before retaking.
-    const deleted = deleteVerificationPhoto(
-      preview?.uri
-    );
+    const deleted = deleteVerificationPhoto(preview?.uri);
 
     if (!deleted) {
       Alert.alert(
         "Cleanup Failed",
-        "Unable to remove the previous photo. Please try again."
+        "Unable to remove the previous photo. Please try again.",
       );
 
       return;
@@ -716,23 +754,17 @@ if (step === "id") {
     setCameraReady(false);
     setCameraError(null);
 
-    setCameraSession(
-      (current) => current + 1
-    );
+    setCameraSession((current) => current + 1);
   };
 
   /* ---------- RESTART VERIFICATION ---------- */
 
   const restartVerification = () => {
     if (submitLock.current) return;
-    if (
-      !clearVerificationSession(
-        sessionDirectory.current
-      )
-    ) {
+    if (!clearVerificationSession(sessionDirectory.current)) {
       Alert.alert(
         "Cleanup Failed",
-        "Unable to remove previous verification files."
+        "Unable to remove previous verification files.",
       );
 
       return;
@@ -746,7 +778,7 @@ if (step === "id") {
     setSelfieFile(null);
     setStudentNumber(null);
     prevalidatedPhoto.current = null;
-    setScanMessage("Position your student ID inside the frame.");
+    setScanMessage(SCAN_HINT);
     setPreview(null);
     setValidation(null);
     setValidatedUri(null);
@@ -757,26 +789,20 @@ if (step === "id") {
     setStep("id");
 
     try {
-      sessionDirectory.current =
-        createVerificationSession();
+      sessionDirectory.current = createVerificationSession();
 
       setStorageReady(true);
       setStorageError(false);
 
       console.log("VERIFICATION RESTARTED");
     } catch (error) {
-      console.error(
-        "SESSION RESTART FAILED:",
-        error
-      );
+      console.error("SESSION RESTART FAILED:", error);
 
       setStorageReady(false);
       setStorageError(true);
     }
 
-    setCameraSession(
-      (current) => current + 1
-    );
+    setCameraSession((current) => current + 1);
   };
 
   /* ---------- EXIT VERIFICATION ---------- */
@@ -787,14 +813,10 @@ if (step === "id") {
     }
 
     // Leaving the screen discards temporary files.
-    if (
-      !clearVerificationSession(
-        sessionDirectory.current
-      )
-    ) {
+    if (!clearVerificationSession(sessionDirectory.current)) {
       Alert.alert(
         "Cleanup Failed",
-        "Unable to remove temporary photos. Please try again."
+        "Unable to remove temporary photos. Please try again.",
       );
 
       return;
@@ -835,51 +857,36 @@ if (step === "id") {
           style: "destructive",
           onPress: exitVerification,
         },
-      ]
+      ],
     );
   };
 
   /* ---------- CURRENT STEP ---------- */
 
-  const stepNumber =
-    step === "id" ? 1 : step === "selfie" ? 2 : 3;
+  const stepNumber = step === "id" ? 1 : step === "selfie" ? 2 : 3;
 
-  /* ---------- HEADER ---------- */
+  /* ---------- SHARED UI ---------- */
 
   const renderHeader = () => (
-    <View
-      style={[
-        styles.header,
-        { paddingTop: insets.top + 16 },
-      ]}
-    >
+    <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
       <TouchableOpacity
         style={styles.backButton}
         onPress={handleBack}
         disabled={isSubmitting || isCapturing || isValidating}
         accessibilityRole="button"
         accessibilityLabel="Go back"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
-        <Ionicons
-          name="chevron-back"
-          size={26}
-          color={colors.textGreenBg}
-        />
+        <Ionicons name="chevron-back" size={26} color={colors.textGreenBg} />
       </TouchableOpacity>
 
-      <Text style={styles.headerTitle}>
-        ID Verification
-      </Text>
+      <Text style={styles.headerTitle}>ID Verification</Text>
     </View>
   );
 
-  /* ---------- PROGRESS INDICATOR ---------- */
-
   const renderProgress = () => (
     <View style={styles.progressContainer}>
-      <Text style={styles.progressText}>
-        Step {stepNumber} of 3
-      </Text>
+      <Text style={styles.progressText}>Step {stepNumber} of 3</Text>
 
       <View style={styles.progressRow}>
         {[1, 2, 3].map((number) => (
@@ -887,12 +894,19 @@ if (step === "id") {
             key={number}
             style={[
               styles.progressBar,
-              number <= stepNumber &&
-                styles.progressActive,
+              number <= stepNumber && styles.progressActive,
             ]}
           />
         ))}
       </View>
+    </View>
+  );
+
+  // Title + description block used by every step.
+  const renderInstructions = (title: string, description: string) => (
+    <View style={styles.instructions}>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.description}>{description}</Text>
     </View>
   );
 
@@ -910,13 +924,11 @@ if (step === "id") {
             color={colors.primary}
           />
 
-          <Text style={styles.title}>
-            Mobile Device Required
-          </Text>
+          <Text style={styles.title}>Mobile Device Required</Text>
 
           <Text style={styles.description}>
-            Please use the mobile application
-            to capture your student ID and selfie.
+            Please use the mobile application to capture your student ID and
+            selfie.
           </Text>
         </View>
       </View>
@@ -937,22 +949,14 @@ if (step === "id") {
             color={colors.error}
           />
 
-          <Text style={styles.title}>
-            Storage Error
-          </Text>
+          <Text style={styles.title}>Storage Error</Text>
 
           <Text style={styles.description}>
-            Unable to prepare temporary storage
-            for your verification photos.
+            Unable to prepare temporary storage for your verification photos.
           </Text>
 
-          <TouchableOpacity
-            style={styles.primaryButton}
-            onPress={retryStorage}
-          >
-            <Text style={styles.primaryButtonText}>
-              Try Again
-            </Text>
+          <TouchableOpacity style={styles.primaryButton} onPress={retryStorage}>
+            <Text style={styles.primaryButtonText}>Try Again</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -967,14 +971,9 @@ if (step === "id") {
         {renderHeader()}
 
         <View style={styles.centerContent}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.description}>
-            Preparing verification...
-          </Text>
+          <Text style={styles.description}>Preparing verification...</Text>
         </View>
       </View>
     );
@@ -982,9 +981,14 @@ if (step === "id") {
 
   /* ---------- SERVER STATUS ---------- */
 
-  if (step !== "complete" && (!serverStatus || statusError ||
-      serverStatus.id_verified || serverStatus.latest_status === "pending" ||
-      serverStatus.attempts_left <= 0)) {
+  if (
+    step !== "complete" &&
+    (!serverStatus ||
+      statusError ||
+      serverStatus.id_verified ||
+      serverStatus.latest_status === "pending" ||
+      serverStatus.attempts_left <= 0)
+  ) {
     return (
       <View style={styles.container}>
         {renderHeader()}
@@ -992,20 +996,42 @@ if (step === "id") {
           {!serverStatus && !statusError ? (
             <ActivityIndicator size="large" color={colors.primary} />
           ) : (
-            <Ionicons name={serverStatus?.id_verified ? "checkmark-circle" : "information-circle-outline"} size={64} color={colors.primary} />
+            <Ionicons
+              name={
+                serverStatus?.id_verified
+                  ? "checkmark-circle"
+                  : "information-circle-outline"
+              }
+              size={64}
+              color={colors.primary}
+            />
           )}
           <Text style={styles.title}>
-            {statusError ? "Unable to load status" : serverStatus?.id_verified ? "Student ID verified" :
-              serverStatus?.latest_status === "pending" ? "Verification pending" :
-              serverStatus ? "Attempt limit reached" : "Checking verification..."}
+            {statusError
+              ? "Unable to load status"
+              : serverStatus?.id_verified
+                ? "Student ID verified"
+                : serverStatus?.latest_status === "pending"
+                  ? "Verification pending"
+                  : serverStatus
+                    ? "Attempt limit reached"
+                    : "Checking verification..."}
           </Text>
           <Text style={styles.description}>
-            {statusError ?? (serverStatus?.id_verified ? "Your student ID has already been approved." :
-              serverStatus?.latest_status === "pending" ? "Your submission is awaiting a decision." :
-              serverStatus ? "No verification attempts remain. Please try again later." : "Please wait.")}
+            {statusError ??
+              (serverStatus?.id_verified
+                ? "Your student ID has already been approved."
+                : serverStatus?.latest_status === "pending"
+                  ? "Your submission is awaiting a decision."
+                  : serverStatus
+                    ? "No verification attempts remain. Please try again later."
+                    : "Please wait.")}
           </Text>
           {(serverStatus || statusError) && (
-            <TouchableOpacity style={styles.primaryButton} onPress={retryStatus}>
+            <TouchableOpacity
+              style={styles.primaryButton}
+              onPress={retryStatus}
+            >
               <Text style={styles.primaryButtonText}>Refresh Status</Text>
             </TouchableOpacity>
           )}
@@ -1017,48 +1043,112 @@ if (step === "id") {
   /* ---------- COMPLETION SCREEN ---------- */
 
   if (step === "complete") {
-    const approved = submissionResult?.status === "approved" || serverStatus?.id_verified;
-    const pending = !approved && (submissionResult?.status === "pending" || serverStatus?.latest_status === "pending");
-    const rejected = !approved && !pending && submissionResult?.status === "rejected";
-    const blocked = approved || pending || (serverStatus?.attempts_left ?? 0) <= 0;
+    const approved =
+      submissionResult?.status === "approved" || serverStatus?.id_verified;
+    const pending =
+      !approved &&
+      (submissionResult?.status === "pending" ||
+        serverStatus?.latest_status === "pending");
+    const rejected =
+      !approved && !pending && submissionResult?.status === "rejected";
+    const blocked =
+      approved || pending || (serverStatus?.attempts_left ?? 0) <= 0;
 
     return (
       <View style={styles.container}>
         {renderHeader()}
         {renderProgress()}
         <View style={styles.centerContent}>
-          <View style={styles.successCircle}>
-            <Ionicons name={approved ? "checkmark" : rejected ? "close-circle-outline" : "information-circle-outline"}
-              size={90} color={rejected ? colors.error : colors.primary} />
+          <View
+            style={[
+              styles.statusCircle,
+              rejected && { borderColor: colors.error },
+            ]}
+          >
+            <Ionicons
+              name={
+                approved
+                  ? "checkmark"
+                  : rejected
+                    ? "close-circle-outline"
+                    : "information-circle-outline"
+              }
+              size={64}
+              color={rejected ? colors.error : colors.primary}
+            />
           </View>
-          <Text style={styles.successTitle}>
-            {approved ? "Verification approved!" : pending ? "Verification pending" :
-              rejected ? "Verification rejected" : blocked ? "Check verification status" : "Ready to submit"}
+          <Text style={styles.title}>
+            {approved
+              ? "Verification approved!"
+              : pending
+                ? "Verification pending"
+                : rejected
+                  ? "Verification rejected"
+                  : blocked
+                    ? "Check verification status"
+                    : "Ready to submit"}
           </Text>
           <Text style={styles.description}>
-            {approved ? "Your student ID has been verified." :
-              pending ? "Your submission is awaiting a decision." :
-              rejected ? getRejectionMessage(submissionResult?.reject_reason ?? null) :
-              blocked ? "Check your current verification status before proceeding." :
-              "Your student ID and selfie passed the initial photo checks. Submit both to verify your identity."}
+            {approved
+              ? "Your student ID has been verified."
+              : pending
+                ? "Your submission is awaiting a decision."
+                : rejected
+                  ? getRejectionMessage(submissionResult?.reject_reason ?? null)
+                  : blocked
+                    ? "Check your current verification status before proceeding."
+                    : "Your student ID and selfie passed the initial photo checks. Submit both to verify your identity."}
           </Text>
           <Text style={styles.note}>
-            {serverStatus ? `Attempts remaining: ${serverStatus.attempts_left}` : "Remaining attempts unavailable."}
+            {serverStatus
+              ? `Attempts remaining: ${serverStatus.attempts_left}`
+              : "Remaining attempts unavailable."}
           </Text>
-          {!submissionResult && !blocked && idFile && selfieFile && (
-            <TouchableOpacity style={styles.primaryButton} disabled={isSubmitting} onPress={() => { void handleSubmit(); }}>
-              {isSubmitting ? <ActivityIndicator color={colors.textGreenBg} /> :
-                <Text style={styles.primaryButtonText}>Submit Verification</Text>}
+
+          <View style={styles.actions}>
+            {!submissionResult && !blocked && idFile && selfieFile && (
+              <TouchableOpacity
+                style={[styles.primaryButton, isSubmitting && styles.disabled]}
+                disabled={isSubmitting}
+                onPress={() => {
+                  void handleSubmit();
+                }}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color={colors.textGreenBg} />
+                ) : (
+                  <Text style={styles.primaryButtonText}>
+                    Submit Verification
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
+            {!isSubmitting &&
+              !approved &&
+              !pending &&
+              (rejected || !submissionResult) && (
+                <TouchableOpacity
+                  style={styles.secondaryButton}
+                  onPress={restartVerification}
+                >
+                  <Ionicons
+                    name="refresh-outline"
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <Text style={styles.secondaryButtonText}>Start Again</Text>
+                </TouchableOpacity>
+              )}
+            <TouchableOpacity
+              style={[styles.secondaryButton, isSubmitting && styles.disabled]}
+              disabled={isSubmitting}
+              onPress={exitVerification}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {submissionResult || blocked ? "Done" : "Cancel"}
+              </Text>
             </TouchableOpacity>
-          )}
-          {!isSubmitting && !approved && !pending && (rejected || !submissionResult) && (
-            <TouchableOpacity style={styles.secondaryButton} onPress={restartVerification}>
-              <Text style={styles.secondaryButtonText}>Start Again</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity style={styles.secondaryButton} disabled={isSubmitting} onPress={exitVerification}>
-            <Text style={styles.secondaryButtonText}>{submissionResult || blocked ? "Done" : "Cancel"}</Text>
-          </TouchableOpacity>
+          </View>
         </View>
       </View>
     );
@@ -1072,14 +1162,9 @@ if (step === "id") {
         {renderHeader()}
 
         <View style={styles.centerContent}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+          <ActivityIndicator size="large" color={colors.primary} />
 
-          <Text style={styles.description}>
-            Checking camera permission...
-          </Text>
+          <Text style={styles.description}>Checking camera permission...</Text>
         </View>
       </View>
     );
@@ -1094,19 +1179,12 @@ if (step === "id") {
         {renderProgress()}
 
         <View style={styles.centerContent}>
-          <Ionicons
-            name="camera-outline"
-            size={72}
-            color={colors.primary}
-          />
+          <Ionicons name="camera-outline" size={72} color={colors.primary} />
 
-          <Text style={styles.title}>
-            Camera Permission
-          </Text>
+          <Text style={styles.title}>Camera Permission</Text>
 
           <Text style={styles.description}>
-            Allow camera access to capture your
-            student ID and selfie.
+            Allow camera access to capture your student ID and selfie.
           </Text>
 
           <TouchableOpacity
@@ -1114,9 +1192,7 @@ if (step === "id") {
             onPress={handlePermission}
           >
             <Text style={styles.primaryButtonText}>
-              {permission.canAskAgain
-                ? "Allow Camera Access"
-                : "Open Settings"}
+              {permission.canAskAgain ? "Allow Camera Access" : "Open Settings"}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1127,162 +1203,87 @@ if (step === "id") {
   /* ---------- PHOTO REVIEW SCREEN ---------- */
 
   if (preview) {
+    const bannerState = isValidating
+      ? styles.bannerNeutral
+      : validation?.valid
+        ? styles.bannerSuccess
+        : styles.bannerError;
+    const bannerTextColor = validation?.valid
+      ? colors.primary
+      : feedback.errorText;
+    const confirmDisabled =
+      !validation?.valid || isValidating || validatedUri !== preview.uri;
+
     return (
       <View style={styles.container}>
         {renderHeader()}
         {renderProgress()}
 
-        <View
-          style={[
-            styles.reviewContent,
-            {
-              paddingBottom: insets.bottom + 20,
-            },
-          ]}
-        >
-          <Text style={styles.title}>
-            {step === "id"
-              ? "Review your Student ID"
-              : "Review your Selfie"}
-          </Text>
+        {renderInstructions(
+          step === "id" ? "Review your Student ID" : "Review your Selfie",
+          "Make sure your photo is clear before continuing.",
+        )}
 
-          <Text style={styles.description}>
-            Make sure your photo is clear
-            before continuing.
-          </Text>
-
-          <View style={styles.imageContainer}>
+        <View style={styles.imageContainer}>
           <Image
-          key={preview.uri}
+            key={preview.uri}
             source={{ uri: preview.uri }}
             style={[
-            styles.previewImage,
-            step === "selfie" && {
-            transform: [{ scaleX: -1 }],
-             },
+              styles.previewImage,
+              step === "selfie" && { transform: [{ scaleX: -1 }] },
             ]}
             resizeMode="contain"
           />
-          </View>
+        </View>
 
+        <View
+          style={[styles.bottomPanel, { paddingBottom: insets.bottom + 20 }]}
+        >
           <View
             accessibilityLiveRegion="polite"
-            style={{
-              marginBottom: 8,
-              padding: 12,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: isValidating
-                ? colors.border
-                : validation?.valid
-                  ? "#A5D6A7"
-                  : "#FCA5A5",
-              backgroundColor: isValidating
-                ? colors.surface
-                : validation?.valid
-                  ? "#E8F5E9"
-                  : "#FEE2E2",
-            }}
+            style={[styles.banner, bannerState]}
           >
             {isValidating ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 10,
-                }}
-              >
-                <ActivityIndicator
-                  color={colors.primary}
-                />
-
-                <Text style={{ color: colors.text }}>
+              <>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={styles.bannerNeutralText}>
                   {step === "id"
                     ? "Checking student ID..."
                     : "Detecting face..."}
                 </Text>
-              </View>
+              </>
             ) : (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                }}
-              >
+              <>
                 <Ionicons
-                  name={
-                    validation?.valid
-                      ? "checkmark-circle"
-                      : "alert-circle"
-                  }
-                  size={24}
-                  color={
-                    validation?.valid
-                      ? colors.primary
-                      : "#B91C1C"
-                  }
+                  name={validation?.valid ? "checkmark-circle" : "alert-circle"}
+                  size={22}
+                  color={bannerTextColor}
                 />
-
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 12,
-                    fontWeight: "600",
-                    lineHeight: 18,
-                    color: validation?.valid
-                      ? colors.primary
-                      : "#B91C1C",
-                  }}
-                >
-                  {validation?.message ||
-                    "Waiting for validation..."}
+                <Text style={[styles.bannerText, { color: bannerTextColor }]}>
+                  {validation?.message || "Waiting for validation..."}
                 </Text>
-              </View>
+              </>
             )}
           </View>
 
           <TouchableOpacity
-            style={[
-              styles.primaryButton,
-              (
-                !validation?.valid ||
-                isValidating ||
-                validatedUri !== preview.uri
-              ) && styles.disabled,
-            ]}
-            disabled={
-              !validation?.valid ||
-              isValidating ||
-              validatedUri !== preview.uri
-            }
+            style={[styles.primaryButton, confirmDisabled && styles.disabled]}
+            disabled={confirmDisabled}
             onPress={confirmPhoto}
           >
             <Text style={styles.primaryButtonText}>
-              {step === "id"
-                ? "Confirm ID & Continue"
-                : "Confirm Selfie"}
+              {step === "id" ? "Confirm ID & Continue" : "Confirm Selfie"}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.secondaryButton,
-              isValidating && styles.disabled,
-            ]}
+            style={[styles.secondaryButton, isValidating && styles.disabled]}
             disabled={isValidating}
             onPress={retakePhoto}
           >
-            <Ionicons
-              name="refresh-outline"
-              size={20}
-              color={colors.primary}
-            />
+            <Ionicons name="refresh-outline" size={20} color={colors.primary} />
 
-            <Text style={styles.secondaryButtonText}>
-              Retake Photo
-            </Text>
+            <Text style={styles.secondaryButtonText}>Retake Photo</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1291,57 +1292,41 @@ if (step === "id") {
 
   /* ---------- LIVE SELFIE CAMERA ---------- */
 
-if (String(step) === "selfie") {
-  return (
-    <View style={styles.container}>
-      {renderHeader()}
-      {renderProgress()}
+  if (String(step) === "selfie") {
+    return (
+      <View style={styles.container}>
+        {renderHeader()}
+        {renderProgress()}
 
-      <View style={styles.cameraInstructions}>
-        <Text style={styles.title}>
-          Take a Selfie
-        </Text>
+        {renderInstructions(
+          "Take a Selfie",
+          "Position your face inside the oval. Make sure the area is well-lit.",
+        )}
 
-        <Text style={styles.description}>
-          Position your face inside the oval.
-          Make sure the area is well-lit.
-        </Text>
+        {/* Same rounded frame as the ID camera so both steps line up. */}
+        <View style={styles.cameraContainer}>
+          <LiveSelfieCamera
+            key={`selfie-${cameraSession}`}
+            onCapture={handleLiveSelfieCapture}
+          />
+        </View>
+
+        <View style={{ height: insets.bottom + 12 }} />
       </View>
+    );
+  }
 
-      <LiveSelfieCamera
-        key={`selfie-${cameraSession}`}
-        onCapture={handleLiveSelfieCapture}
-      />
-
-      <View
-        style={{
-          height: insets.bottom,
-        }}
-      />
-    </View>
-  );
-}
-
-  /* ---------- LIVE CAMERA SCREEN ---------- */
+  /* ---------- LIVE ID CAMERA SCREEN ---------- */
 
   return (
     <View style={styles.container}>
       {renderHeader()}
       {renderProgress()}
 
-      <View style={styles.cameraInstructions}>
-        <Text style={styles.title}>
-          {step === "id"
-            ? "Capture Student ID"
-            : "Take a Selfie"}
-        </Text>
-
-        <Text style={styles.description}>
-          {step === "id"
-            ? "Hold your student ID vertically inside the frame and move a little closer."
-            : "Position your face inside the oval."}
-        </Text>
-      </View>
+      {renderInstructions(
+        "Capture Student ID",
+        "Hold your student ID vertically inside the frame and move a little closer.",
+      )}
 
       <View style={styles.cameraContainer}>
         {!cameraError && (
@@ -1349,20 +1334,15 @@ if (String(step) === "selfie") {
             key={`${step}-${cameraSession}`}
             ref={cameraRef}
             style={StyleSheet.absoluteFill}
-            facing={step === "id" ? "back" : "front"}
+            facing="back"
             mode="picture"
             animateShutter={false}
-            mirror={step === "selfie"}
             onCameraReady={() => {
               console.log("CAMERA READY:", step);
               setCameraReady(true);
             }}
             onMountError={(error) => {
-              console.error(
-                "CAMERA MOUNT ERROR:",
-                step,
-                error.message
-              );
+              console.error("CAMERA MOUNT ERROR:", step, error.message);
 
               setCameraReady(false);
               setCameraError(error.message);
@@ -1373,48 +1353,16 @@ if (String(step) === "selfie") {
         {/* ---------- ALIGNMENT GUIDE ---------- */}
 
         {!cameraError && (
-          <View
-            pointerEvents="none"
-            style={styles.cameraOverlay}
-          >
-            {step === "id" ? (
-              <View style={styles.idFrame}>
-                <View
-                  style={[
-                    styles.corner,
-                    styles.topLeft,
-                  ]}
-                />
-
-                <View
-                  style={[
-                    styles.corner,
-                    styles.topRight,
-                  ]}
-                />
-
-                <View
-                  style={[
-                    styles.corner,
-                    styles.bottomLeft,
-                  ]}
-                />
-
-                <View
-                  style={[
-                    styles.corner,
-                    styles.bottomRight,
-                  ]}
-                />
-              </View>
-            ) : (
-              <View style={styles.selfieFrame} />
-            )}
+          <View pointerEvents="none" style={styles.cameraOverlay}>
+            <View style={styles.idFrame}>
+              <View style={[styles.corner, styles.topLeft]} />
+              <View style={[styles.corner, styles.topRight]} />
+              <View style={[styles.corner, styles.bottomLeft]} />
+              <View style={[styles.corner, styles.bottomRight]} />
+            </View>
 
             <Text style={styles.overlayText}>
-              {step === "id"
-                ? (autoScanEnabled ? scanMessage : "Keep all four corners visible")
-                : "Look directly at the camera"}
+              {autoScanEnabled ? scanMessage : "Keep all four corners visible"}
             </Text>
           </View>
         )}
@@ -1423,14 +1371,9 @@ if (String(step) === "selfie") {
 
         {!cameraReady && !cameraError && (
           <View style={styles.loadingOverlay}>
-            <ActivityIndicator
-              size="large"
-              color="#FFFFFF"
-            />
+            <ActivityIndicator size="large" color="#FFFFFF" />
 
-            <Text style={styles.overlayText}>
-              Starting camera...
-            </Text>
+            <Text style={styles.overlayText}>Starting camera...</Text>
           </View>
         )}
 
@@ -1438,15 +1381,9 @@ if (String(step) === "selfie") {
 
         {cameraError && (
           <View style={styles.loadingOverlay}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={48}
-              color="#FFFFFF"
-            />
+            <Ionicons name="alert-circle-outline" size={48} color="#FFFFFF" />
 
-            <Text style={styles.overlayText}>
-              Unable to start camera.
-            </Text>
+            <Text style={styles.overlayText}>Unable to start camera.</Text>
 
             <TouchableOpacity
               style={styles.retryButton}
@@ -1454,26 +1391,22 @@ if (String(step) === "selfie") {
                 setCameraReady(false);
                 setCameraError(null);
 
-                setCameraSession(
-                  (current) => current + 1
-                );
+                setCameraSession((current) => current + 1);
               }}
             >
-              <Text style={styles.primaryButtonText}>
-                Retry Camera
-              </Text>
+              <Text style={styles.primaryButtonText}>Retry Camera</Text>
             </TouchableOpacity>
           </View>
         )}
       </View>
 
-      {/* ---------- CAPTURE BUTTON ---------- */}
+      {/* ---------- CAPTURE CONTROLS ---------- */}
 
       <View
         style={[
           styles.captureControls,
           {
-            paddingBottom: insets.bottom + 20,
+            paddingBottom: insets.bottom + 16,
           },
         ]}
       >
@@ -1481,42 +1414,54 @@ if (String(step) === "selfie") {
           activeOpacity={0.7}
           style={[
             styles.shutterButton,
-            (!cameraReady || isCapturing) &&
-              styles.disabled,
+            (!cameraReady || isCapturing) && styles.disabled,
           ]}
           onPress={() => capturePhoto(false)}
           disabled={!cameraReady || isCapturing}
           accessibilityRole="button"
-          accessibilityLabel={
-            step === "id"
-              ? "Capture Student ID"
-              : "Capture Selfie"
-          }
+          accessibilityLabel="Capture Student ID"
         >
           {isCapturing ? (
-            <ActivityIndicator
-              color={colors.primary}
-              size="large"
-            />
+            <ActivityIndicator color={colors.primary} size="large" />
           ) : (
             <View style={styles.shutterInner} />
           )}
         </TouchableOpacity>
 
         <Text style={styles.captureLabel}>
-          {isCapturing ? "Scanning..." : "Capture Student ID Manually"}
+          {isCapturing
+            ? "Scanning..."
+            : autoScanEnabled
+              ? "Auto scanning, or tap to capture now"
+              : "Tap to capture your student ID"}
         </Text>
+
         <TouchableOpacity
           disabled={isCapturing}
           onPress={() => {
             setAutoScanEnabled((current) => !current);
-            setScanMessage("Position your student ID inside the frame.");
+            setScanMessage(SCAN_HINT);
           }}
-          style={{ marginTop: 12, padding: 8, opacity: isCapturing ? 0.5 : 1 }}
-          accessibilityRole="button"
-          accessibilityLabel="Toggle automatic ID scanning"
+          style={[
+            styles.autoScanToggle,
+            autoScanEnabled && styles.autoScanToggleOn,
+            isCapturing && styles.disabled,
+          ]}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: autoScanEnabled }}
+          accessibilityLabel="Automatic ID scanning"
         >
-          <Text style={{ color: colors.primary, fontWeight: "600" }}>
+          <Ionicons
+            name={autoScanEnabled ? "scan" : "scan-outline"}
+            size={16}
+            color={autoScanEnabled ? colors.textGreenBg : colors.primary}
+          />
+          <Text
+            style={[
+              styles.autoScanText,
+              autoScanEnabled && styles.autoScanTextOn,
+            ]}
+          >
             {autoScanEnabled ? "Auto Scan: ON" : "Auto Scan: OFF"}
           </Text>
         </TouchableOpacity>
@@ -1533,6 +1478,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
+  /* Header + progress */
+
   header: {
     backgroundColor: colors.primary,
     flexDirection: "row",
@@ -1547,22 +1494,21 @@ const styles = StyleSheet.create({
 
   headerTitle: {
     color: colors.textGreenBg,
-    fontSize: 23,
-    fontWeight: "800",
-    letterSpacing: 1,
+    fontSize: 18,
+    fontWeight: "bold",
   },
 
   progressContainer: {
     paddingHorizontal: 24,
-    paddingTop: 20,
-    paddingBottom: 12,
+    paddingTop: 16,
+    paddingBottom: 4,
   },
 
   progressText: {
     color: colors.textMuted,
-    fontSize: 12,
+    ...type.body,
     fontWeight: "600",
-    marginBottom: 10,
+    marginBottom: 8,
   },
 
   progressRow: {
@@ -1581,30 +1527,37 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
 
-  cameraInstructions: {
+  /* Typography shared by every step */
+
+  instructions: {
     paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingTop: 16,
+    paddingBottom: 12,
+    gap: 4,
   },
 
   title: {
     color: colors.primary,
-    fontSize: 23,
-    fontWeight: "800",
+    ...type.title,
     textAlign: "center",
   },
 
   description: {
     color: colors.textMuted,
-    fontSize: 13,
-    lineHeight: 21,
+    ...type.body,
     textAlign: "center",
-    marginTop: 8,
   },
+
+  note: {
+    color: colors.textMuted,
+    ...type.caption,
+    textAlign: "center",
+  },
+
+  /* Camera (shared by ID + selfie) */
 
   cameraContainer: {
     flex: 1,
-    minHeight: 220,
-    backgroundColor: "#111111",
     marginHorizontal: 16,
     borderRadius: 20,
     overflow: "hidden",
@@ -1614,9 +1567,8 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     justifyContent: "center",
     alignItems: "center",
+    paddingHorizontal: 16,
   },
-
-  /* ---------- PORTRAIT ID FRAME ---------- */
 
   idFrame: {
     width: "58%",
@@ -1666,26 +1618,17 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 12,
   },
 
-  selfieFrame: {
-    width: "65%",
-    maxWidth: 240,
-    aspectRatio: 0.78,
-    borderWidth: 3,
-    borderColor: "#FFFFFF",
-    borderStyle: "dashed",
-    borderRadius: 200,
-  },
-
   overlayText: {
-    fontSize: 12,
+    ...type.body,
+    fontWeight: "600",
     color: "#FFFFFF",
     textAlign: "center",
     marginTop: 16,
-    fontWeight: "600",
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(255, 255, 255, 0.5)",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
+    overflow: "hidden",
   },
 
   loadingOverlay: {
@@ -1704,9 +1647,11 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
 
+  /* Capture controls */
+
   captureControls: {
     alignItems: "center",
-    paddingTop: 20,
+    paddingTop: 16,
   },
 
   shutterButton: {
@@ -1727,16 +1672,43 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
 
+  captureLabel: {
+    color: colors.text,
+    ...type.label,
+    marginTop: 12,
+    textAlign: "center",
+  },
+
+  autoScanToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+
+  autoScanToggleOn: {
+    backgroundColor: colors.primary,
+  },
+
+  autoScanText: {
+    color: colors.primary,
+    ...type.label,
+  },
+
+  autoScanTextOn: {
+    color: colors.textGreenBg,
+  },
+
   disabled: {
     opacity: 0.4,
   },
 
-  captureLabel: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: "600",
-    marginTop: 12,
-  },
+  /* Centered status / info screens */
 
   centerContent: {
     flex: 1,
@@ -1747,12 +1719,23 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
-  reviewContent: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 30,
+  statusCircle: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 4,
+    borderColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 8,
   },
+
+  actions: {
+    alignSelf: "stretch",
+    marginTop: 8,
+  },
+
+  /* Photo review */
 
   imageContainer: {
     flex: 1,
@@ -1760,16 +1743,59 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 16,
+    borderRadius: 20,
     overflow: "hidden",
-    marginTop: 20,
-    marginBottom: 20,
+    marginHorizontal: 16,
   },
 
   previewImage: {
     width: "100%",
     height: "100%",
   },
+
+  bottomPanel: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  },
+
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+
+  bannerNeutral: {
+    justifyContent: "center",
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+
+  bannerSuccess: {
+    borderColor: feedback.successBorder,
+    backgroundColor: feedback.successBg,
+  },
+
+  bannerError: {
+    borderColor: feedback.errorBorder,
+    backgroundColor: feedback.errorBg,
+  },
+
+  bannerNeutralText: {
+    color: colors.text,
+    ...type.body,
+    fontWeight: "600",
+  },
+
+  bannerText: {
+    flex: 1,
+    ...type.body,
+    fontWeight: "600",
+  },
+
+  /* Buttons */
 
   primaryButton: {
     minHeight: 50,
@@ -1784,8 +1810,7 @@ const styles = StyleSheet.create({
 
   primaryButtonText: {
     color: colors.textGreenBg,
-    fontSize: 15,
-    fontWeight: "700",
+    ...type.button,
   },
 
   secondaryButton: {
@@ -1803,52 +1828,6 @@ const styles = StyleSheet.create({
 
   secondaryButtonText: {
     color: colors.primary,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  successCircle: {
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    borderWidth: 5,
-    borderColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-
-  successTitle: {
-    color: colors.text,
-    fontSize: 28,
-    fontWeight: "800",
-  },
-
-  successDetails: {
-    alignSelf: "stretch",
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 16,
-    marginTop: 12,
-    gap: 14,
-  },
-
-  successRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-
-  successText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  note: {
-    color: colors.textMuted,
-    fontSize: 11,
-    textAlign: "center",
-    lineHeight: 18,
+    ...type.buttonSecondary,
   },
 });

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "658555136422",
+    "project_id": "marketplace-31c1b",
+    "storage_bucket": "marketplace-31c1b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:658555136422:android:317324dab8af0787ba4767",
+        "android_client_info": {
+          "package_name": "com.gestagene.cdm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBMvj8cjqZwOM7TRWrxRB8BJ0W5mWmPIuE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

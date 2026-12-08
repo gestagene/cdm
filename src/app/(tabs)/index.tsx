@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
 
   headerTitle: {
     color: colors.textGreenBg,
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "700",
     marginTop: 12,
     marginBottom: 14,
