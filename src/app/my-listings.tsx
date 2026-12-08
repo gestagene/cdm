@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   RefreshControl,
@@ -21,6 +22,7 @@ import { useAuth } from "../hooks/useAuth";
 
 import {
   getMyListings,
+  markListingAsSold,
   formatCategory,
   formatCondition,
   formatPrice,
@@ -35,6 +37,8 @@ const FILTERS = [
   { value: "active", label: "Active" },
   { value: "pending", label: "Pending" },
   { value: "rejected", label: "Rejected" },
+  { value: "sold", label: "Sold" },
+  { value: "removed", label: "Removed" },
   { value: "needs_review", label: "Needs Review" },
 ] as const;
 
@@ -69,6 +73,18 @@ const STATUS_CONFIG: Record<
     background: "#FEE2E2",
     icon: "close-circle-outline",
   },
+  sold: {
+    label: "Sold",
+    color: "#1D4ED8",
+    background: "#DBEAFE",
+    icon: "checkmark-done-outline",
+  },
+  removed: {
+    label: "Removed",
+    color: "#525252",
+    background: "#E5E7EB",
+    icon: "archive-outline",
+  },
   needs_review: {
     label: "Needs Review",
     color: "#1D4ED8",
@@ -94,14 +110,18 @@ function formatRejectReason(reason: string | null) {
   switch (reason) {
     case "inappropriate_image":
       return "One or more images contain inappropriate content.";
+
     case "image_quality":
       return "One or more images did not meet the required quality.";
+
     default:
       return reason
         ? formatCategory(reason)
         : "No rejection reason was provided.";
   }
 }
+
+/* ---------- DATE FORMATTING ---------- */
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -142,25 +162,36 @@ function ListingThumbnail({ uri }: { uri?: string }) {
 
 /* ---------- LISTING CARD ---------- */
 
+interface ListingCardProps {
+  item: ListingOwner;
+  onPress: () => void;
+  onSell: () => void;
+  selling: boolean;
+  saleBusy: boolean;
+}
+
 function ListingCard({
   item,
   onPress,
-}: {
-  item: ListingOwner;
-  onPress: () => void;
-}) {
+  onSell,
+  selling,
+  saleBusy,
+}: ListingCardProps) {
   const status = getStatusConfig(item.status);
-  const isActive = item.status === "active";
 
-  const cover = isActive
-    ? [...item.images].sort((a, b) => a.position - b.position)[0]?.url
-    : undefined;
+  const isActive = item.status === "active";
+  const isSold = item.status === "sold";
+
+  const cover =
+    isActive || isSold
+      ? [...(item.images ?? [])].sort((a, b) => a.position - b.position)[0]?.url
+      : undefined;
 
   return (
     <View style={styles.card}>
       <TouchableOpacity
         activeOpacity={0.7}
-        disabled={!isActive}
+        disabled={!isActive || saleBusy}
         onPress={onPress}
         accessibilityRole={isActive ? "button" : undefined}
         style={styles.cardMain}
@@ -169,7 +200,12 @@ function ListingCard({
 
         <View style={styles.cardInfo}>
           <View
-            style={[styles.statusBadge, { backgroundColor: status.background }]}
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: status.background,
+              },
+            ]}
           >
             <Ionicons name={status.icon} size={13} color={status.color} />
 
@@ -198,6 +234,64 @@ function ListingCard({
         )}
       </TouchableOpacity>
 
+      {/* ---------- MARK AS SOLD BUTTON ---------- */}
+
+      {isActive && (
+        <TouchableOpacity
+          style={[styles.sellButton, saleBusy && styles.disabledButton]}
+          disabled={saleBusy}
+          accessibilityRole="button"
+          accessibilityLabel={`Mark ${item.title} as sold`}
+          accessibilityState={{
+            disabled: saleBusy,
+            busy: selling,
+          }}
+          onPress={onSell}
+        >
+          {selling ? (
+            <>
+              <ActivityIndicator size="small" color={colors.textGreenBg} />
+
+              <Text style={styles.buttonText}>Updating...</Text>
+            </>
+          ) : (
+            <>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={19}
+                color={colors.textGreenBg}
+              />
+
+              <Text style={styles.buttonText}>Mark as Sold</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      )}
+
+      {/* ---------- SOLD NOTICE ---------- */}
+
+      {isSold && (
+        <View style={styles.soldNotice}>
+          <Ionicons name="checkmark-done-outline" size={18} color="#1D4ED8" />
+
+          <Text style={styles.reviewText}>
+            Sold. No longer visible in the marketplace.
+          </Text>
+        </View>
+      )}
+
+      {/* ---------- REMOVED NOTICE ---------- */}
+
+      {item.status === "removed" && (
+        <View style={styles.removedNotice}>
+          <Ionicons name="archive-outline" size={18} color="#525252" />
+
+          <Text style={styles.removedText}>This listing has been removed.</Text>
+        </View>
+      )}
+
+      {/* ---------- PENDING NOTICE ---------- */}
+
       {item.status === "pending" && (
         <View style={styles.statusNotice}>
           <Ionicons name="time-outline" size={17} color="#8A6A00" />
@@ -207,6 +301,8 @@ function ListingCard({
           </Text>
         </View>
       )}
+
+      {/* ---------- NEEDS REVIEW NOTICE ---------- */}
 
       {item.status === "needs_review" && (
         <View style={styles.reviewNotice}>
@@ -221,6 +317,8 @@ function ListingCard({
           </Text>
         </View>
       )}
+
+      {/* ---------- REJECTED NOTICE ---------- */}
 
       {item.status === "rejected" && (
         <View style={styles.rejectionNotice}>
@@ -244,8 +342,8 @@ function ListingCard({
 export default function MyListings() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
 
+  const { user } = useAuth();
   const userId = user?.id;
 
   const [listings, setListings] = useState<ListingOwner[]>([]);
@@ -255,18 +353,37 @@ export default function MyListings() {
   const [filter, setFilter] = useState<Filter>("all");
 
   const [loading, setLoading] = useState(true);
+
   const [refreshing, setRefreshing] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
+
+  /* ---------- MARK AS SOLD STATE ---------- */
+
+  const [sellingId, setSellingId] = useState<string | null>(null);
+
+  const saleLock = useRef(false);
+
+  const focusVersion = useRef(0);
+
+  const focused = useRef(false);
+
+  const latestLoad = useRef<(() => Promise<void>) | null>(null);
 
   const requestRef = useRef<AbortController | null>(null);
 
+  /* ---------- FETCH MY LISTINGS ---------- */
+
   const loadListings = useCallback(
     async (isRefresh = false) => {
-      if (!userId) return;
+      if (!userId || saleLock.current) {
+        return;
+      }
 
       requestRef.current?.abort();
 
       const controller = new AbortController();
+
       requestRef.current = controller;
 
       setLoading(!isRefresh);
@@ -289,6 +406,10 @@ export default function MyListings() {
           timeout,
         ]);
 
+        if (!Array.isArray(result)) {
+          throw new Error("Invalid response from the listing service.");
+        }
+
         if (requestRef.current === controller && !controller.signal.aborted) {
           setListings(result);
           setLoadedUserId(userId);
@@ -309,6 +430,7 @@ export default function MyListings() {
         if (requestRef.current === controller) {
           setLoading(false);
           setRefreshing(false);
+
           requestRef.current = null;
         }
       }
@@ -322,6 +444,11 @@ export default function MyListings() {
     useCallback(() => {
       let cancelled = false;
 
+      focusVersion.current += 1;
+      focused.current = true;
+
+      latestLoad.current = () => loadListings(true);
+
       void (async () => {
         await Promise.resolve();
 
@@ -333,12 +460,106 @@ export default function MyListings() {
       return () => {
         cancelled = true;
 
+        focusVersion.current += 1;
+        focused.current = false;
+        latestLoad.current = null;
+
         const controller = requestRef.current;
+
         requestRef.current = null;
+
         controller?.abort();
       };
     }, [loadListings]),
   );
+
+  /* ---------- MARK AS SOLD ---------- */
+
+  const confirmSale = (item: ListingOwner) => {
+    if (
+      !userId ||
+      loadedUserId !== userId ||
+      saleLock.current ||
+      item.status !== "active"
+    ) {
+      return;
+    }
+
+    const version = focusVersion.current;
+
+    Alert.alert(
+      "Mark as sold?",
+      `Mark "${item.title}" as sold? It will no longer appear in the marketplace. This action cannot be undone in the app.`,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Mark as Sold",
+
+          onPress: () => {
+            if (
+              saleLock.current ||
+              focusVersion.current !== version ||
+              !focused.current
+            ) {
+              return;
+            }
+
+            saleLock.current = true;
+
+            requestRef.current?.abort();
+            requestRef.current = null;
+
+            setLoading(false);
+            setRefreshing(false);
+            setError(null);
+            setSellingId(item.id);
+
+            void (async () => {
+              try {
+                const updated = await markListingAsSold(item.id);
+
+                if (focusVersion.current === version) {
+                  setListings((current) =>
+                    current.map((row) =>
+                      row.id === updated.id ? updated : row,
+                    ),
+                  );
+
+                  Alert.alert(
+                    "Listing sold",
+                    "Your listing has been marked as sold.",
+                  );
+                }
+              } catch (failure) {
+                if (focusVersion.current === version) {
+                  Alert.alert(
+                    "Unable to confirm sale",
+                    failure instanceof Error
+                      ? failure.message
+                      : "Please refresh and try again.",
+                  );
+                }
+              } finally {
+                saleLock.current = false;
+
+                setSellingId(null);
+
+                if (focused.current) {
+                  await latestLoad.current?.();
+                }
+              }
+            })();
+          },
+        },
+      ],
+      {
+        cancelable: true,
+      },
+    );
+  };
 
   /* ---------- FILTERED RESULTS ---------- */
 
@@ -358,7 +579,15 @@ export default function MyListings() {
       ? ownListings.length
       : ownListings.filter((item) => item.status === value).length;
 
+  const saleBusy = sellingId !== null || refreshing;
+
+  /* ---------- NAVIGATION ---------- */
+
   const goBack = () => {
+    if (saleLock.current) {
+      return;
+    }
+
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -370,9 +599,19 @@ export default function MyListings() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+      {/* ---------- HEADER ---------- */}
+
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + 16,
+          },
+        ]}
+      >
         <TouchableOpacity
           onPress={goBack}
+          disabled={sellingId !== null}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -383,7 +622,7 @@ export default function MyListings() {
         <Text style={styles.headerTitle}>My Listings</Text>
 
         <TouchableOpacity
-          disabled={loading || refreshing}
+          disabled={loading || refreshing || sellingId !== null}
           onPress={() => {
             void loadListings(true);
           }}
@@ -403,6 +642,8 @@ export default function MyListings() {
         </TouchableOpacity>
       </View>
 
+      {/* ---------- LOADING STATE ---------- */}
+
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -412,15 +653,19 @@ export default function MyListings() {
       ) : (
         <FlatList
           data={filteredListings}
+          extraData={saleBusy}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: insets.bottom + 24 },
+            {
+              paddingBottom: insets.bottom + 24,
+            },
           ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
+              enabled={sellingId === null}
               onRefresh={() => {
                 void loadListings(true);
               }}
@@ -444,7 +689,9 @@ export default function MyListings() {
                       key={option.value}
                       onPress={() => setFilter(option.value)}
                       accessibilityRole="button"
-                      accessibilityState={{ selected }}
+                      accessibilityState={{
+                        selected,
+                      }}
                       style={[
                         styles.filterChip,
                         selected && styles.selectedFilter,
@@ -463,6 +710,8 @@ export default function MyListings() {
                 })}
               </ScrollView>
 
+              {/* ---------- ERROR STATE ---------- */}
+
               {error && (
                 <View style={styles.errorBox}>
                   <Ionicons
@@ -477,7 +726,7 @@ export default function MyListings() {
 
                   <TouchableOpacity
                     style={styles.primaryButton}
-                    disabled={refreshing}
+                    disabled={saleBusy}
                     onPress={() => {
                       void loadListings(true);
                     }}
@@ -491,10 +740,19 @@ export default function MyListings() {
           renderItem={({ item }) => (
             <ListingCard
               item={item}
+              selling={sellingId === item.id}
+              saleBusy={saleBusy}
+              onSell={() => confirmSale(item)}
               onPress={() => {
+                if (item.status !== "active" || saleLock.current) {
+                  return;
+                }
+
                 router.push({
                   pathname: "/item",
-                  params: { id: item.id },
+                  params: {
+                    id: item.id,
+                  },
                 });
               }}
             />
@@ -521,7 +779,11 @@ export default function MyListings() {
                 </Text>
 
                 <TouchableOpacity
-                  style={styles.primaryButton}
+                  style={[
+                    styles.primaryButton,
+                    sellingId !== null && styles.disabledButton,
+                  ]}
+                  disabled={sellingId !== null}
                   onPress={() => {
                     if (filter === "all") {
                       router.replace("/(tabs)/sell");
@@ -574,6 +836,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
 
+  /* ---------- SUMMARY ---------- */
+
   summaryRow: {
     flexDirection: "row",
     gap: 12,
@@ -598,6 +862,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textMuted,
   },
+
+  /* ---------- FILTERS ---------- */
 
   filters: {
     marginVertical: 18,
@@ -632,6 +898,8 @@ const styles = StyleSheet.create({
   selectedFilterLabel: {
     color: colors.textGreenBg,
   },
+
+  /* ---------- LISTING CARD ---------- */
 
   card: {
     borderWidth: 1,
@@ -706,6 +974,58 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
 
+  /* ---------- MARK AS SOLD ---------- */
+
+  sellButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 25,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 12,
+    minHeight: 44,
+  },
+
+  disabledButton: {
+    opacity: 0.55,
+  },
+
+  /* ---------- SOLD NOTICE ---------- */
+
+  soldNotice: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: "#DBEAFE",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+
+  /* ---------- REMOVED NOTICE ---------- */
+
+  removedNotice: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: "#E5E7EB",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+
+  removedText: {
+    flex: 1,
+    color: "#525252",
+    fontSize: 12,
+    lineHeight: 18,
+  },
+
+  /* ---------- PENDING NOTICE ---------- */
+
   statusNotice: {
     marginTop: 12,
     padding: 10,
@@ -723,6 +1043,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
+  /* ---------- REVIEW NOTICE ---------- */
+
   reviewNotice: {
     marginTop: 12,
     padding: 10,
@@ -739,6 +1061,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+
+  /* ---------- REJECTION NOTICE ---------- */
 
   rejectionNotice: {
     marginTop: 12,
@@ -766,6 +1090,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: "#B91C1C",
   },
+
+  /* ---------- LOADING AND EMPTY STATES ---------- */
 
   center: {
     flex: 1,
@@ -797,6 +1123,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
+  /* ---------- ERROR STATE ---------- */
+
   errorBox: {
     backgroundColor: colors.surface,
     borderRadius: 14,
@@ -806,17 +1134,19 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
+  /* ---------- SHARED BUTTON ---------- */
+
   primaryButton: {
     backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 25,
     marginTop: 4,
   },
 
   buttonText: {
     color: colors.textGreenBg,
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: "bold",
   },
 });
