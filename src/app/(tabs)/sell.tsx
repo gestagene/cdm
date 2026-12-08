@@ -186,7 +186,12 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
     paddingHorizontal: 16,
   },
-  headerText: { color: colors.textGreenBg, fontSize: 18, fontWeight: "bold" },
+  headerText: {
+    color: colors.textGreenBg,
+    fontSize: 18,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
   form: { padding: 16, paddingBottom: 140 },
   label: {
     fontSize: 13,
