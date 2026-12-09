@@ -8,6 +8,7 @@ import type {
   ListingDetails,
   ListingPage,
   ListingOwner,
+  ListingEditInput,
   ListingSummary,
 } from "../types/listingApi";
 
@@ -365,6 +366,7 @@ export async function createListing(
     clearTimeout(timeoutId);
   }
 }
+
 /* ---------- MARK AS SOLD ---------- */
 
 export async function markListingAsSold(id: string): Promise<ListingOwner> {
@@ -423,26 +425,112 @@ export async function markListingAsSold(id: string): Promise<ListingOwner> {
   }
 }
 
-export async function getListingSummary(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ListingSummary | null> {
+/* ---------- LISTING MANAGEMENT REQUEST ---------- */
+
+const LISTING_MANAGEMENT_TIMEOUT_MS = 20_000;
+
+async function listingManagementRequest<T>(
+  path: string,
+  method: "PUT" | "DELETE",
+  body?: ListingEditInput,
+): Promise<T> {
+  const controller = new AbortController();
+
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    return await apiRequest<ListingSummary>(
-      `/api/listing/${encodeURIComponent(id)}/summary`,
-      {
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new ListingAPIError(
+            "Request timed out. Refresh My Listings to check whether your changes were saved.",
+            0,
+          ),
+        );
+
+        controller.abort();
+      }, LISTING_MANAGEMENT_TIMEOUT_MS);
+    });
+
+    return await Promise.race([
+      apiRequest<T>(path, {
         service: "listing",
-        method: "GET",
+        method,
         auth: true,
-        signal,
-      },
-    );
+        body,
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
   } catch (error) {
-    // Sold or removed: not an error, just "nothing to show"
-    if (error instanceof ApiError && error.status === 404) {
-      return null;
+    if (error instanceof ApiError) {
+      if (error.status === 403) {
+        throw new ListingAPIError(error.message, 403);
+      }
+
+      if (error.status === 404) {
+        throw new ListingAPIError("This listing is no longer available.", 404);
+      }
+
+      if (error.status === 409) {
+        throw new ListingAPIError(error.message, 409);
+      }
     }
 
     return handleListingError(error);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+/* ---------- EDIT LISTING ---------- */
+
+// An edit can send the listing back through moderation, so the server may
+// legitimately return a status other than "active".
+const EDITABLE_RESULT_STATUSES = new Set(["active", "pending", "needs_review"]);
+
+export async function editListing(
+  id: string,
+  input: ListingEditInput,
+): Promise<ListingOwner> {
+  const result = await listingManagementRequest<ListingOwner>(
+    `/api/listing/${encodeURIComponent(id)}`,
+    "PUT",
+    input,
+  );
+
+  if (
+    !result ||
+    result.id !== id ||
+    !EDITABLE_RESULT_STATUSES.has(result.status)
+  ) {
+    throw new ListingAPIError(
+      "Unexpected response. Refresh My Listings to check whether your changes were saved.",
+      0,
+    );
+  }
+
+  return result;
+}
+
+/* ---------- DELETE LISTING ---------- */
+
+export async function deleteListing(id: string): Promise<void> {
+  try {
+    await listingManagementRequest<unknown>(
+      `/api/listing/${encodeURIComponent(id)}`,
+      "DELETE",
+    );
+  } catch (error) {
+    // A successful DELETE often returns an empty body (204). If the shared
+    // request helper tries to parse that as JSON it throws a SyntaxError even
+    // though the listing was removed, so treat that as success.
+    if (error instanceof SyntaxError) {
+      return;
+    }
+
+    throw error;
   }
 }

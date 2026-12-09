@@ -5,6 +5,7 @@ import {
   Alert,
   FlatList,
   Image,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -23,6 +24,7 @@ import { useAuth } from "../hooks/useAuth";
 import {
   getMyListings,
   markListingAsSold,
+  deleteListing,
   formatCategory,
   formatCondition,
   formatPrice,
@@ -44,6 +46,8 @@ const FILTERS = [
 
 type Filter = (typeof FILTERS)[number]["value"];
 
+type ManagementAction = "sold" | "delete";
+
 /* ---------- STATUS CONFIGURATION ---------- */
 
 const STATUS_CONFIG: Record<
@@ -61,30 +65,35 @@ const STATUS_CONFIG: Record<
     background: "#D9F7E2",
     icon: "checkmark-circle-outline",
   },
+
   pending: {
     label: "Pending",
     color: "#8A6A00",
     background: "#FFF3CD",
     icon: "time-outline",
   },
+
   rejected: {
     label: "Rejected",
     color: "#B91C1C",
     background: "#FEE2E2",
     icon: "close-circle-outline",
   },
+
   sold: {
     label: "Sold",
     color: "#1D4ED8",
     background: "#DBEAFE",
     icon: "checkmark-done-outline",
   },
+
   removed: {
     label: "Removed",
     color: "#525252",
     background: "#E5E7EB",
     icon: "archive-outline",
   },
+
   needs_review: {
     label: "Needs Review",
     color: "#1D4ED8",
@@ -101,6 +110,16 @@ function getStatusConfig(status: string) {
       background: colors.surface,
       icon: "information-circle-outline" as const,
     }
+  );
+}
+
+/* ---------- MANAGEMENT PERMISSIONS ---------- */
+
+function canManageListing(item: ListingOwner) {
+  return (
+    item.status === "active" ||
+    item.status === "sold" ||
+    item.status === "rejected"
   );
 }
 
@@ -160,27 +179,50 @@ function ListingThumbnail({ uri }: { uri?: string }) {
   );
 }
 
+/* ---------- STATUS BADGE ---------- */
+
+function StatusBadge({ status }: { status: string }) {
+  const config = getStatusConfig(status);
+
+  return (
+    <View
+      style={[
+        styles.statusBadge,
+        {
+          backgroundColor: config.background,
+        },
+      ]}
+    >
+      <Ionicons name={config.icon} size={13} color={config.color} />
+
+      <Text style={[styles.statusText, { color: config.color }]}>
+        {config.label}
+      </Text>
+    </View>
+  );
+}
+
 /* ---------- LISTING CARD ---------- */
 
 interface ListingCardProps {
   item: ListingOwner;
   onPress: () => void;
-  onSell: () => void;
-  selling: boolean;
-  saleBusy: boolean;
+  onMenu: () => void;
+  mutationBusy: boolean;
+  busy: boolean;
 }
 
 function ListingCard({
   item,
   onPress,
-  onSell,
-  selling,
-  saleBusy,
+  onMenu,
+  mutationBusy,
+  busy,
 }: ListingCardProps) {
-  const status = getStatusConfig(item.status);
-
   const isActive = item.status === "active";
   const isSold = item.status === "sold";
+
+  const canManage = canManageListing(item);
 
   const cover =
     isActive || isSold
@@ -189,9 +231,11 @@ function ListingCard({
 
   return (
     <View style={styles.card}>
+      {/* ---------- LISTING INFORMATION ---------- */}
+
       <TouchableOpacity
         activeOpacity={0.7}
-        disabled={!isActive || saleBusy}
+        disabled={!isActive || mutationBusy}
         onPress={onPress}
         accessibilityRole={isActive ? "button" : undefined}
         style={styles.cardMain}
@@ -199,20 +243,7 @@ function ListingCard({
         <ListingThumbnail key={cover ?? "placeholder"} uri={cover} />
 
         <View style={styles.cardInfo}>
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: status.background,
-              },
-            ]}
-          >
-            <Ionicons name={status.icon} size={13} color={status.color} />
-
-            <Text style={[styles.statusText, { color: status.color }]}>
-              {status.label}
-            </Text>
-          </View>
+          <StatusBadge status={item.status} />
 
           <Text style={styles.listingTitle} numberOfLines={2}>
             {item.title}
@@ -234,35 +265,40 @@ function ListingCard({
         )}
       </TouchableOpacity>
 
-      {/* ---------- MARK AS SOLD BUTTON ---------- */}
+      {/* ---------- MANAGEMENT BUTTON ---------- */}
 
-      {isActive && (
+      {canManage && (
         <TouchableOpacity
-          style={[styles.sellButton, saleBusy && styles.disabledButton]}
-          disabled={saleBusy}
+          style={[
+            styles.managementButton,
+            mutationBusy && styles.disabledButton,
+          ]}
+          disabled={mutationBusy}
+          onPress={onMenu}
           accessibilityRole="button"
-          accessibilityLabel={`Mark ${item.title} as sold`}
+          accessibilityLabel={`Manage ${item.title}`}
           accessibilityState={{
-            disabled: saleBusy,
-            busy: selling,
+            disabled: mutationBusy,
+            busy,
           }}
-          onPress={onSell}
         >
-          {selling ? (
+          {busy ? (
             <>
-              <ActivityIndicator size="small" color={colors.textGreenBg} />
+              <ActivityIndicator size="small" color={colors.primary} />
 
-              <Text style={styles.buttonText}>Updating...</Text>
+              <Text style={styles.managementButtonText}>
+                Updating listing...
+              </Text>
             </>
           ) : (
             <>
-              <Ionicons
-                name="checkmark-circle-outline"
-                size={19}
-                color={colors.textGreenBg}
-              />
+              <Text style={styles.managementButtonText}>Manage Listing</Text>
 
-              <Text style={styles.buttonText}>Mark as Sold</Text>
+              <Ionicons
+                name="ellipsis-vertical"
+                size={20}
+                color={colors.primary}
+              />
             </>
           )}
         </TouchableOpacity>
@@ -337,6 +373,34 @@ function ListingCard({
   );
 }
 
+/* ---------- MANAGEMENT MENU OPTION ---------- */
+
+interface MenuOptionProps {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  danger?: boolean;
+}
+
+function MenuOption({ label, icon, onPress, danger = false }: MenuOptionProps) {
+  const color = danger ? "#B91C1C" : colors.text;
+
+  return (
+    <TouchableOpacity
+      style={styles.menuOption}
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+    >
+      <Ionicons name={icon} size={23} color={color} />
+
+      <Text style={[styles.menuOptionText, { color }]}>{label}</Text>
+
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </TouchableOpacity>
+  );
+}
+
 /* ---------- MY LISTINGS SCREEN ---------- */
 
 export default function MyListings() {
@@ -358,11 +422,15 @@ export default function MyListings() {
 
   const [error, setError] = useState<string | null>(null);
 
-  /* ---------- MARK AS SOLD STATE ---------- */
+  /* ---------- MANAGEMENT STATE ---------- */
 
-  const [sellingId, setSellingId] = useState<string | null>(null);
+  const [mutationId, setMutationId] = useState<string | null>(null);
 
-  const saleLock = useRef(false);
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(
+    null,
+  );
+
+  const mutationLock = useRef(false);
 
   const focusVersion = useRef(0);
 
@@ -376,7 +444,7 @@ export default function MyListings() {
 
   const loadListings = useCallback(
     async (isRefresh = false) => {
-      if (!userId || saleLock.current) {
+      if (!userId || mutationLock.current) {
         return;
       }
 
@@ -386,6 +454,7 @@ export default function MyListings() {
 
       requestRef.current = controller;
 
+      setSelectedListingId(null);
       setLoading(!isRefresh);
       setRefreshing(isRefresh);
       setError(null);
@@ -430,7 +499,6 @@ export default function MyListings() {
         if (requestRef.current === controller) {
           setLoading(false);
           setRefreshing(false);
-
           requestRef.current = null;
         }
       }
@@ -473,41 +541,153 @@ export default function MyListings() {
     }, [loadListings]),
   );
 
-  /* ---------- MARK AS SOLD ---------- */
+  /* ---------- FILTERED RESULTS ---------- */
 
-  const confirmSale = (item: ListingOwner) => {
+  const ownListings = userId && loadedUserId === userId ? listings : [];
+
+  const filteredListings =
+    filter === "all"
+      ? ownListings
+      : ownListings.filter((item) => item.status === filter);
+
+  const getCount = (value: Filter) =>
+    value === "all"
+      ? ownListings.length
+      : ownListings.filter((item) => item.status === value).length;
+
+  const mutationBusy = mutationId !== null || refreshing || loading;
+
+  const selectedListing =
+    ownListings.find(
+      (item) => item.id === selectedListingId && canManageListing(item),
+    ) ?? null;
+
+  /* ---------- NAVIGATION ---------- */
+
+  const goBack = () => {
+    if (mutationLock.current) {
+      return;
+    }
+
+    setSelectedListingId(null);
+
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)/profile");
+    }
+  };
+
+  const viewListing = (item: ListingOwner) => {
+    if (item.status !== "active" || mutationLock.current) {
+      return;
+    }
+
+    setSelectedListingId(null);
+
+    router.push({
+      pathname: "/item",
+      params: {
+        id: item.id,
+      },
+    });
+  };
+
+  const openEditListing = (item: ListingOwner) => {
     if (
       !userId ||
       loadedUserId !== userId ||
-      saleLock.current ||
-      item.status !== "active"
+      item.status !== "active" ||
+      mutationLock.current
     ) {
       return;
     }
 
+    setSelectedListingId(null);
+
+    router.push({
+      pathname: "/edit-listing",
+      params: {
+        id: item.id,
+      },
+    });
+  };
+
+  /* ---------- OPEN MANAGEMENT MENU ---------- */
+
+  const openManagementMenu = (item: ListingOwner) => {
+    if (
+      !userId ||
+      loadedUserId !== userId ||
+      mutationLock.current ||
+      mutationBusy ||
+      !canManageListing(item)
+    ) {
+      return;
+    }
+
+    setSelectedListingId(item.id);
+  };
+
+  const closeManagementMenu = () => {
+    setSelectedListingId(null);
+  };
+
+  /* ---------- LISTING MANAGEMENT ---------- */
+
+  const confirmManagementAction = (
+    item: ListingOwner,
+    action: ManagementAction,
+  ) => {
+    const isDelete = action === "delete";
+
+    const allowed = isDelete
+      ? canManageListing(item)
+      : item.status === "active";
+
+    if (
+      !userId ||
+      loadedUserId !== userId ||
+      mutationLock.current ||
+      !allowed ||
+      !focused.current
+    ) {
+      return;
+    }
+
+    closeManagementMenu();
+
     const version = focusVersion.current;
 
+    const alertTitle = isDelete ? "Delete listing?" : "Mark as sold?";
+
+    const alertMessage = isDelete
+      ? `Are you sure you want to delete "${item.title}"? It will be removed from the marketplace and cannot be restored through the app.`
+      : `Mark "${item.title}" as sold? It will no longer appear in the marketplace. This action cannot be undone in the app.`;
+
     Alert.alert(
-      "Mark as sold?",
-      `Mark "${item.title}" as sold? It will no longer appear in the marketplace. This action cannot be undone in the app.`,
+      alertTitle,
+      alertMessage,
       [
         {
           text: "Cancel",
           style: "cancel",
         },
         {
-          text: "Mark as Sold",
+          text: isDelete ? "Delete" : "Mark as Sold",
+
+          style: isDelete ? "destructive" : "default",
 
           onPress: () => {
             if (
-              saleLock.current ||
+              mutationLock.current ||
               focusVersion.current !== version ||
               !focused.current
             ) {
               return;
             }
 
-            saleLock.current = true;
+            mutationLock.current = true;
 
             requestRef.current?.abort();
             requestRef.current = null;
@@ -515,37 +695,63 @@ export default function MyListings() {
             setLoading(false);
             setRefreshing(false);
             setError(null);
-            setSellingId(item.id);
+            setMutationId(item.id);
 
             void (async () => {
               try {
-                const updated = await markListingAsSold(item.id);
+                if (isDelete) {
+                  await deleteListing(item.id);
+
+                  if (focusVersion.current === version) {
+                    setListings((current) =>
+                      current.map((row) =>
+                        row.id === item.id
+                          ? {
+                              ...row,
+                              status: "removed",
+                              images: [],
+                            }
+                          : row,
+                      ),
+                    );
+                  }
+                } else {
+                  const updated = await markListingAsSold(item.id);
+
+                  if (focusVersion.current === version) {
+                    setListings((current) =>
+                      current.map((row) =>
+                        row.id === updated.id ? updated : row,
+                      ),
+                    );
+                  }
+                }
 
                 if (focusVersion.current === version) {
-                  setListings((current) =>
-                    current.map((row) =>
-                      row.id === updated.id ? updated : row,
-                    ),
-                  );
-
                   Alert.alert(
-                    "Listing sold",
-                    "Your listing has been marked as sold.",
+                    isDelete ? "Listing deleted" : "Listing sold",
+
+                    isDelete
+                      ? "Your listing has been removed successfully."
+                      : "Your listing has been marked as sold.",
                   );
                 }
               } catch (failure) {
                 if (focusVersion.current === version) {
                   Alert.alert(
-                    "Unable to confirm sale",
+                    isDelete
+                      ? "Unable to confirm deletion"
+                      : "Unable to confirm sale",
+
                     failure instanceof Error
                       ? failure.message
-                      : "Please refresh and try again.",
+                      : "Please refresh My Listings and check the listing status.",
                   );
                 }
               } finally {
-                saleLock.current = false;
+                mutationLock.current = false;
 
-                setSellingId(null);
+                setMutationId(null);
 
                 if (focused.current) {
                   await latestLoad.current?.();
@@ -561,38 +767,16 @@ export default function MyListings() {
     );
   };
 
-  /* ---------- FILTERED RESULTS ---------- */
+  /* ---------- CONFIRM MARK AS SOLD ---------- */
 
-  const ownListings = loadedUserId === userId ? listings : [];
+  const confirmSale = (item: ListingOwner) => {
+    confirmManagementAction(item, "sold");
+  };
 
-  const activeCount = ownListings.filter(
-    (item) => item.status === "active",
-  ).length;
+  /* ---------- CONFIRM DELETE ---------- */
 
-  const filteredListings =
-    filter === "all"
-      ? ownListings
-      : ownListings.filter((item) => item.status === filter);
-
-  const getCount = (value: Filter) =>
-    value === "all"
-      ? ownListings.length
-      : ownListings.filter((item) => item.status === value).length;
-
-  const saleBusy = sellingId !== null || refreshing;
-
-  /* ---------- NAVIGATION ---------- */
-
-  const goBack = () => {
-    if (saleLock.current) {
-      return;
-    }
-
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/(tabs)/profile");
-    }
+  const confirmDelete = (item: ListingOwner) => {
+    confirmManagementAction(item, "delete");
   };
 
   /* ---------- SCREEN CONTENT ---------- */
@@ -611,7 +795,7 @@ export default function MyListings() {
       >
         <TouchableOpacity
           onPress={goBack}
-          disabled={sellingId !== null}
+          disabled={mutationId !== null}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -622,7 +806,7 @@ export default function MyListings() {
         <Text style={styles.headerTitle}>My Listings</Text>
 
         <TouchableOpacity
-          disabled={loading || refreshing || sellingId !== null}
+          disabled={mutationBusy}
           onPress={() => {
             void loadListings(true);
           }}
@@ -653,7 +837,6 @@ export default function MyListings() {
       ) : (
         <FlatList
           data={filteredListings}
-          extraData={saleBusy}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[
@@ -665,7 +848,7 @@ export default function MyListings() {
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              enabled={sellingId === null}
+              enabled={mutationId === null}
               onRefresh={() => {
                 void loadListings(true);
               }}
@@ -687,15 +870,15 @@ export default function MyListings() {
                   return (
                     <TouchableOpacity
                       key={option.value}
+                      style={[
+                        styles.filterChip,
+                        selected && styles.selectedFilter,
+                      ]}
                       onPress={() => setFilter(option.value)}
                       accessibilityRole="button"
                       accessibilityState={{
                         selected,
                       }}
-                      style={[
-                        styles.filterChip,
-                        selected && styles.selectedFilter,
-                      ]}
                     >
                       <Text
                         style={[
@@ -703,21 +886,24 @@ export default function MyListings() {
                           selected && styles.selectedFilterLabel,
                         ]}
                       >
-                        {option.label} ({getCount(option.value)})
+                        {option.label}
+                        {" ("}
+                        {getCount(option.value)}
+                        {")"}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
               </ScrollView>
 
-              {/* ---------- ERROR STATE ---------- */}
+              {/* ---------- REQUEST ERROR ---------- */}
 
               {error && (
                 <View style={styles.errorBox}>
                   <Ionicons
                     name="alert-circle-outline"
-                    size={26}
-                    color={colors.error}
+                    size={36}
+                    color="#B91C1C"
                   />
 
                   <Text style={styles.emptyTitle}>Unable to load listings</Text>
@@ -725,8 +911,11 @@ export default function MyListings() {
                   <Text style={styles.stateMessage}>{error}</Text>
 
                   <TouchableOpacity
-                    style={styles.primaryButton}
-                    disabled={saleBusy}
+                    style={[
+                      styles.primaryButton,
+                      mutationBusy && styles.disabledButton,
+                    ]}
+                    disabled={mutationBusy}
                     onPress={() => {
                       void loadListings(true);
                     }}
@@ -740,21 +929,10 @@ export default function MyListings() {
           renderItem={({ item }) => (
             <ListingCard
               item={item}
-              selling={sellingId === item.id}
-              saleBusy={saleBusy}
-              onSell={() => confirmSale(item)}
-              onPress={() => {
-                if (item.status !== "active" || saleLock.current) {
-                  return;
-                }
-
-                router.push({
-                  pathname: "/item",
-                  params: {
-                    id: item.id,
-                  },
-                });
-              }}
+              busy={mutationId === item.id}
+              mutationBusy={mutationBusy}
+              onMenu={() => openManagementMenu(item)}
+              onPress={() => viewListing(item)}
             />
           )}
           ListEmptyComponent={
@@ -781,9 +959,9 @@ export default function MyListings() {
                 <TouchableOpacity
                   style={[
                     styles.primaryButton,
-                    sellingId !== null && styles.disabledButton,
+                    mutationBusy && styles.disabledButton,
                   ]}
-                  disabled={sellingId !== null}
+                  disabled={mutationBusy}
                   onPress={() => {
                     if (filter === "all") {
                       router.replace("/(tabs)/sell");
@@ -803,6 +981,102 @@ export default function MyListings() {
           }
         />
       )}
+
+      {/* ---------- LISTING MANAGEMENT MODAL ---------- */}
+
+      <Modal
+        visible={selectedListing !== null && !mutationBusy}
+        transparent
+        animationType="fade"
+        onRequestClose={closeManagementMenu}
+        statusBarTranslucent
+      >
+        <View style={styles.modalOverlay}>
+          {/* ---------- BACKDROP ---------- */}
+
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={closeManagementMenu}
+            accessibilityRole="button"
+            accessibilityLabel="Close listing menu"
+          />
+
+          {selectedListing && (
+            <View style={styles.managementModal} accessibilityViewIsModal>
+              {/* ---------- MODAL HEADER ---------- */}
+
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Manage Listing</Text>
+
+                <TouchableOpacity
+                  onPress={closeManagementMenu}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                >
+                  <Ionicons name="close" size={25} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              {/* ---------- SELECTED LISTING ---------- */}
+
+              <Text style={styles.modalSubtitle} numberOfLines={2}>
+                {selectedListing.title}
+              </Text>
+
+              <View style={styles.modalBadge}>
+                <StatusBadge status={selectedListing.status} />
+              </View>
+
+              {/* ---------- ACTIVE LISTING ACTIONS ---------- */}
+
+              {selectedListing.status === "active" && (
+                <>
+                  <MenuOption
+                    label="View Listing"
+                    icon="eye-outline"
+                    onPress={() => viewListing(selectedListing)}
+                  />
+
+                  <MenuOption
+                    label="Edit Listing"
+                    icon="create-outline"
+                    onPress={() => openEditListing(selectedListing)}
+                  />
+
+                  <MenuOption
+                    label="Mark as Sold"
+                    icon="checkmark-done-outline"
+                    onPress={() => confirmSale(selectedListing)}
+                  />
+                </>
+              )}
+
+              {/* ---------- DELETE LISTING ---------- */}
+
+              {canManageListing(selectedListing) && (
+                <MenuOption
+                  label="Delete Listing"
+                  icon="trash-outline"
+                  danger
+                  onPress={() => confirmDelete(selectedListing)}
+                />
+              )}
+
+              {/* ---------- CANCEL ---------- */}
+
+              <TouchableOpacity
+                style={styles.cancelMenuButton}
+                onPress={closeManagementMenu}
+                accessibilityRole="button"
+              >
+                <Text style={styles.cancelMenuText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -814,6 +1088,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+
+  /* ---------- HEADER ---------- */
 
   header: {
     backgroundColor: colors.primary,
@@ -834,33 +1110,6 @@ const styles = StyleSheet.create({
   listContent: {
     flexGrow: 1,
     paddingHorizontal: 16,
-  },
-
-  /* ---------- SUMMARY ---------- */
-
-  summaryRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 16,
-  },
-
-  summaryCard: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 16,
-    gap: 6,
-  },
-
-  summaryNumber: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: colors.text,
-  },
-
-  summaryLabel: {
-    fontSize: 13,
-    color: colors.textMuted,
   },
 
   /* ---------- FILTERS ---------- */
@@ -974,19 +1223,28 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
 
-  /* ---------- MARK AS SOLD ---------- */
+  /* ---------- MANAGEMENT BUTTON ---------- */
 
-  sellButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 25,
+  managementButton: {
+    marginTop: 12,
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    paddingHorizontal: 16,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
     gap: 8,
-    marginTop: 12,
-    minHeight: 44,
+  },
+
+  managementButtonText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.primary,
   },
 
   disabledButton: {
@@ -1089,6 +1347,79 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     color: "#B91C1C",
+  },
+
+  /* ---------- MANAGEMENT MODAL ---------- */
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+
+  managementModal: {
+    width: "100%",
+    maxWidth: 380,
+    borderRadius: 18,
+    backgroundColor: colors.background,
+    padding: 20,
+    elevation: 8,
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: colors.text,
+  },
+
+  modalSubtitle: {
+    fontSize: 14,
+    color: colors.textMuted,
+    lineHeight: 20,
+    marginBottom: 10,
+  },
+
+  modalBadge: {
+    marginBottom: 12,
+  },
+
+  menuOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 17,
+    gap: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+
+  menuOptionText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "500",
+    color: colors.text,
+  },
+
+  cancelMenuButton: {
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: "center",
+    marginTop: 18,
+  },
+
+  cancelMenuText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.textMuted,
   },
 
   /* ---------- LOADING AND EMPTY STATES ---------- */

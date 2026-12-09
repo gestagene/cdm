@@ -47,3 +47,13 @@ export interface ListingOwner extends ListingDetails {
   reject_reason: string | null;
   created_at: string;
 }
+
+/* ---------- EDIT LISTING REQUEST ---------- */
+
+export interface ListingEditInput {
+  title: string;
+  description: string | null;
+  price: string;
+  category: string;
+  condition: APICondition;
+}
