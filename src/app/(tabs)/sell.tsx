@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import { File } from "expo-file-system";
-
+import { RequireVerified } from "@/components/RequireVerified";
 import {
   Alert,
   View,
@@ -414,186 +414,192 @@ export default function Sell() {
   /* ---------- USER INTERFACE ---------- */
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerText}>New Listing</Text>
-      </View>
+    <RequireVerified>
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.headerText}>New Listing</Text>
+        </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="height">
-        <ScrollView
-          contentContainerStyle={styles.form}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
-          {/* ---------- PRODUCT PHOTOS ---------- */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="height">
+          <ScrollView
+            contentContainerStyle={styles.form}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            {/* ---------- PRODUCT PHOTOS ---------- */}
 
-          <Text style={styles.label}>
-            Upload Photos ({photos.length}/{MAX_PHOTOS})
-          </Text>
+            <Text style={styles.label}>
+              Upload Photos ({photos.length}/{MAX_PHOTOS})
+            </Text>
 
-          <View style={styles.photoGrid}>
-            {photos.map((uri, i) => (
-              <View key={uri} style={styles.photoCard}>
-                <Image source={{ uri }} style={styles.photoImage} />
+            <View style={styles.photoGrid}>
+              {photos.map((uri, i) => (
+                <View key={uri} style={styles.photoCard}>
+                  <Image source={{ uri }} style={styles.photoImage} />
 
+                  <TouchableOpacity
+                    style={styles.removeBadge}
+                    onPress={() => removePhoto(i)}
+                    disabled={formDisabled}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove photo ${i + 1}`}
+                  >
+                    <Ionicons name="close" size={14} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              ))}
+
+              {photos.length < MAX_PHOTOS && (
                 <TouchableOpacity
-                  style={styles.removeBadge}
-                  onPress={() => removePhoto(i)}
+                  style={[styles.photoCard, formDisabled && styles.disabled]}
+                  onPress={pickPhoto}
+                  activeOpacity={0.7}
                   disabled={formDisabled}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove photo ${i + 1}`}
+                  accessibilityLabel="Add product photos"
                 >
-                  <Ionicons name="close" size={14} color="#fff" />
+                  <Ionicons name="camera" size={28} color="#888" />
+
+                  <View style={styles.addBadge}>
+                    <Ionicons name="add" size={18} color="#000" />
+                  </View>
                 </TouchableOpacity>
-              </View>
-            ))}
+              )}
+            </View>
 
-            {photos.length < MAX_PHOTOS && (
-              <TouchableOpacity
-                style={[styles.photoCard, formDisabled && styles.disabled]}
-                onPress={pickPhoto}
-                activeOpacity={0.7}
-                disabled={formDisabled}
-                accessibilityRole="button"
-                accessibilityLabel="Add product photos"
-              >
-                <Ionicons name="camera" size={28} color="#888" />
+            {/* ---------- TITLE ---------- */}
 
-                <View style={styles.addBadge}>
-                  <Ionicons name="add" size={18} color="#000" />
-                </View>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* ---------- TITLE ---------- */}
-
-          <Text style={styles.label}>Title</Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. NSTP Uniform, size M"
-            value={title}
-            onChangeText={setTitle}
-            maxLength={MAX_TITLE}
-            editable={!formDisabled}
-          />
-
-          <Text style={styles.counter}>
-            {title.length}/{MAX_TITLE}
-          </Text>
-
-          {/* ---------- PRICE ---------- */}
-
-          <Text style={styles.label}>Price</Text>
-
-          <View style={styles.priceBox}>
-            <Text style={styles.pesoSign}>₱</Text>
+            <Text style={styles.label}>Title</Text>
 
             <TextInput
-              style={styles.priceInput}
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              value={price}
-              onChangeText={handlePriceChange}
-              onBlur={formatPrice}
+              style={styles.input}
+              placeholder="e.g. NSTP Uniform, size M"
+              value={title}
+              onChangeText={setTitle}
+              maxLength={MAX_TITLE}
               editable={!formDisabled}
             />
-          </View>
 
-          {/* ---------- CATEGORY ---------- */}
-
-          <Text style={styles.label}>Category</Text>
-
-          <View style={styles.chipRow}>
-            {CATEGORIES.map((item) => (
-              <TouchableOpacity
-                key={item}
-                style={[styles.chip, category === item && styles.chipActive]}
-                onPress={() => setCategory(category === item ? "" : item)}
-                disabled={formDisabled}
-                accessibilityRole="button"
-                accessibilityState={{
-                  selected: category === item,
-                  disabled: formDisabled,
-                }}
-              >
-                <Text
-                  style={
-                    category === item ? styles.chipTextActive : styles.chipText
-                  }
-                >
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* ---------- CONDITION ---------- */}
-
-          <Text style={styles.label}>Condition</Text>
-
-          <View style={styles.chipRow}>
-            {CONDITIONS.map((item) => (
-              <TouchableOpacity
-                key={item}
-                style={[styles.chip, condition === item && styles.chipActive]}
-                onPress={() => setCondition(condition === item ? "" : item)}
-                disabled={formDisabled}
-                accessibilityRole="button"
-                accessibilityState={{
-                  selected: condition === item,
-                  disabled: formDisabled,
-                }}
-              >
-                <Text
-                  style={
-                    condition === item ? styles.chipTextActive : styles.chipText
-                  }
-                >
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* ---------- DESCRIPTION ---------- */}
-
-          <Text style={styles.label}>Description</Text>
-
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Size, usage, flaws..."
-            multiline
-            value={description}
-            onChangeText={handleDescriptionChange}
-            maxLength={MAX_DESCRIPTION_CHARS}
-            editable={!formDisabled}
-          />
-
-          <Text style={styles.counter}>
-            {countWords(description)}/{MAX_DESCRIPTION_WORDS} words
-          </Text>
-
-          {/* ---------- POST BUTTON ---------- */}
-
-          <TouchableOpacity
-            style={[styles.postButton, formDisabled && styles.disabled]}
-            onPress={handlePost}
-            disabled={formDisabled}
-            accessibilityRole="button"
-            accessibilityState={{
-              disabled: formDisabled,
-              busy: posting,
-            }}
-          >
-            <Text style={styles.postButtonText}>
-              {posting ? "Posting..." : "Post Listing"}
+            <Text style={styles.counter}>
+              {title.length}/{MAX_TITLE}
             </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+
+            {/* ---------- PRICE ---------- */}
+
+            <Text style={styles.label}>Price</Text>
+
+            <View style={styles.priceBox}>
+              <Text style={styles.pesoSign}>₱</Text>
+
+              <TextInput
+                style={styles.priceInput}
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                value={price}
+                onChangeText={handlePriceChange}
+                onBlur={formatPrice}
+                editable={!formDisabled}
+              />
+            </View>
+
+            {/* ---------- CATEGORY ---------- */}
+
+            <Text style={styles.label}>Category</Text>
+
+            <View style={styles.chipRow}>
+              {CATEGORIES.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[styles.chip, category === item && styles.chipActive]}
+                  onPress={() => setCategory(category === item ? "" : item)}
+                  disabled={formDisabled}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: category === item,
+                    disabled: formDisabled,
+                  }}
+                >
+                  <Text
+                    style={
+                      category === item
+                        ? styles.chipTextActive
+                        : styles.chipText
+                    }
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* ---------- CONDITION ---------- */}
+
+            <Text style={styles.label}>Condition</Text>
+
+            <View style={styles.chipRow}>
+              {CONDITIONS.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[styles.chip, condition === item && styles.chipActive]}
+                  onPress={() => setCondition(condition === item ? "" : item)}
+                  disabled={formDisabled}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: condition === item,
+                    disabled: formDisabled,
+                  }}
+                >
+                  <Text
+                    style={
+                      condition === item
+                        ? styles.chipTextActive
+                        : styles.chipText
+                    }
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* ---------- DESCRIPTION ---------- */}
+
+            <Text style={styles.label}>Description</Text>
+
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Size, usage, flaws..."
+              multiline
+              value={description}
+              onChangeText={handleDescriptionChange}
+              maxLength={MAX_DESCRIPTION_CHARS}
+              editable={!formDisabled}
+            />
+
+            <Text style={styles.counter}>
+              {countWords(description)}/{MAX_DESCRIPTION_WORDS} words
+            </Text>
+
+            {/* ---------- POST BUTTON ---------- */}
+
+            <TouchableOpacity
+              style={[styles.postButton, formDisabled && styles.disabled]}
+              onPress={handlePost}
+              disabled={formDisabled}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: formDisabled,
+                busy: posting,
+              }}
+            >
+              <Text style={styles.postButtonText}>
+                {posting ? "Posting..." : "Post Listing"}
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    </RequireVerified>
   );
 }
 

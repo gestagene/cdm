@@ -39,28 +39,21 @@ export default function Login() {
 
   const [hidden, setHidden] = useState(true);
 
-  const [username, setUsername] =
-    useState("");
+  const [username, setUsername] = useState("");
 
-  const [password, setPassword] =
-    useState("");
+  const [password, setPassword] = useState("");
 
-  const [isLoading, setIsLoading] =
-    useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [errors, setErrors] =
-    useState<AuthValidationErrors>({});
+  const [errors, setErrors] = useState<AuthValidationErrors>({});
 
-  const [serverError, setServerError] =
-    useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const submitLock = useRef(false);
 
   /* ---------- INPUT HANDLERS ---------- */
 
-  const handleUsernameChange = (
-    value: string
-  ) => {
+  const handleUsernameChange = (value: string) => {
     setUsername(value);
     setServerError(null);
 
@@ -70,9 +63,7 @@ export default function Login() {
     }));
   };
 
-  const handlePasswordChange = (
-    value: string
-  ) => {
+  const handlePasswordChange = (value: string) => {
     setPassword(value);
     setServerError(null);
 
@@ -96,16 +87,11 @@ export default function Login() {
       password,
     });
 
-    const validationErrors =
-      validateLogin(data);
+    const validationErrors = validateLogin(data);
 
     setErrors(validationErrors);
 
-    if (
-      hasValidationErrors(
-        validationErrors
-      )
-    ) {
+    if (hasValidationErrors(validationErrors)) {
       return;
     }
 
@@ -120,16 +106,12 @@ export default function Login() {
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 401) {
-          setServerError(
-            "Incorrect username or password."
-          );
+          setServerError("Incorrect username or password.");
         } else {
           setServerError(error.message);
         }
       } else {
-        setServerError(
-          "Something went wrong. Please try again."
-        );
+        setServerError("Something went wrong. Please try again.");
       }
     } finally {
       submitLock.current = false;
@@ -142,11 +124,7 @@ export default function Login() {
   return (
     <KeyboardAvoidingView
       style={styles.flex}
-      behavior={
-        Platform.OS === "ios"
-          ? "padding"
-          : undefined
-      }
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Header */}
 
@@ -158,9 +136,7 @@ export default function Login() {
           },
         ]}
       >
-        <Text style={styles.headerText}>
-          Log in
-        </Text>
+        <Text style={styles.headerText}>Log in</Text>
       </View>
 
       <ScrollView
@@ -168,13 +144,11 @@ export default function Login() {
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.title}>
-          Click. Discover. Make deals
-        </Text>
+        <Text style={styles.title}>Click. Discover. Make deals</Text>
 
         <Text style={styles.subtitle}>
-          Give pre-loved items a new home
-          and discover something you&apos;ll love.
+          Give pre-loved items a new home and discover something you&apos;ll
+          love.
         </Text>
 
         <View style={styles.card}>
@@ -184,18 +158,10 @@ export default function Login() {
             <View style={styles.inputWrapper}>
               <TextInput
                 value={username}
-                onChangeText={
-                  handleUsernameChange
-                }
-                style={[
-                  styles.input,
-                  errors.username &&
-                    styles.inputError,
-                ]}
+                onChangeText={handleUsernameChange}
+                style={[styles.input, errors.username && styles.inputError]}
                 placeholder="Username"
-                placeholderTextColor={
-                  colors.textMuted
-                }
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="username"
@@ -204,9 +170,7 @@ export default function Login() {
             </View>
 
             {errors.username && (
-              <Text style={styles.errorText}>
-                {errors.username}
-              </Text>
+              <Text style={styles.errorText}>{errors.username}</Text>
             )}
           </View>
 
@@ -216,18 +180,10 @@ export default function Login() {
             <View style={styles.inputWrapper}>
               <TextInput
                 value={password}
-                onChangeText={
-                  handlePasswordChange
-                }
-                style={[
-                  styles.input,
-                  errors.password &&
-                    styles.inputError,
-                ]}
+                onChangeText={handlePasswordChange}
+                style={[styles.input, errors.password && styles.inputError]}
                 placeholder="Password"
-                placeholderTextColor={
-                  colors.textMuted
-                }
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="current-password"
@@ -241,11 +197,7 @@ export default function Login() {
 
               <TouchableOpacity
                 style={styles.eye}
-                onPress={() =>
-                  setHidden(
-                    (current) => !current
-                  )
-                }
+                onPress={() => setHidden((current) => !current)}
                 disabled={isLoading}
                 hitSlop={{
                   top: 10,
@@ -255,54 +207,31 @@ export default function Login() {
                 }}
               >
                 <Ionicons
-                  name={
-                    hidden
-                      ? "eye-off-outline"
-                      : "eye-outline"
-                  }
+                  name={hidden ? "eye-off-outline" : "eye-outline"}
                   size={22}
-                  color={
-                    isLoading
-                      ? colors.border
-                      : colors.textMuted
-                  }
+                  color={isLoading ? colors.border : colors.textMuted}
                 />
               </TouchableOpacity>
             </View>
 
             {errors.password && (
-              <Text style={styles.errorText}>
-                {errors.password}
-              </Text>
+              <Text style={styles.errorText}>{errors.password}</Text>
             )}
           </View>
 
           {/* Forgot Password */}
 
-          <TouchableOpacity
-            style={styles.forgot}
-            disabled
-          >
-            <Text style={styles.link}>
-              Forgot password?
-            </Text>
+          <TouchableOpacity style={styles.forgot} disabled>
+            <Text style={styles.link}>Forgot password?</Text>
           </TouchableOpacity>
 
           {/* Server Error */}
 
           {serverError && (
             <View style={styles.errorBox}>
-              <Ionicons
-                name="alert-circle-outline"
-                size={18}
-                color="#B91C1C"
-              />
+              <Ionicons name="alert-circle-outline" size={18} color="#B91C1C" />
 
-              <Text
-                style={styles.serverErrorText}
-              >
-                {serverError}
-              </Text>
+              <Text style={styles.serverErrorText}>{serverError}</Text>
             </View>
           )}
 
@@ -310,33 +239,23 @@ export default function Login() {
 
           <TouchableOpacity
             activeOpacity={0.85}
-            style={[
-              styles.button,
-              isLoading &&
-                styles.buttonDisabled,
-            ]}
+            style={[styles.button, isLoading && styles.buttonDisabled]}
             onPress={() => {
               void onLogin();
             }}
             disabled={isLoading}
           >
             {isLoading ? (
-              <ActivityIndicator
-                color={colors.textGreenBg}
-              />
+              <ActivityIndicator color={colors.textGreenBg} />
             ) : (
-              <Text style={styles.buttonText}>
-                Log in
-              </Text>
+              <Text style={styles.buttonText}>Log in</Text>
             )}
           </TouchableOpacity>
 
           {/* Registration Link */}
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>
-              Don&apos;t have an account?{" "}
-            </Text>
+            <Text style={styles.footerText}>Don&apos;t have an account? </Text>
 
             <TouchableOpacity
               onPress={() =>
@@ -349,9 +268,7 @@ export default function Login() {
               }
               disabled={isLoading}
             >
-              <Text style={styles.link}>
-                Sign up here
-              </Text>
+              <Text style={styles.link}>Sign up here</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -379,8 +296,7 @@ const styles = StyleSheet.create({
   headerText: {
     color: colors.textGreenBg,
     fontSize: 20,
-    fontWeight: "700",
-    letterSpacing: 1.5,
+    fontWeight: "bold",
   },
 
   body: {

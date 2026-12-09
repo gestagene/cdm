@@ -13,9 +13,7 @@ import { colors } from "../constants/theme";
 import { AuthProvider } from "../context/AuthContext";
 import { useAuth } from "../hooks/useAuth";
 
-import {
-  initializeVerificationStorage,
-} from "../utils/verificationFiles";
+import { initializeVerificationStorage } from "../utils/verificationFiles";
 
 /* ---------- ROOT NAVIGATION ---------- */
 
@@ -32,18 +30,11 @@ function RootNavigator() {
   if (isInitializing) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator
-          size="large"
-          color={colors.primary}
-        />
+        <ActivityIndicator size="large" color={colors.primary} />
 
-        <Text style={styles.title}>
-          Colegio De Marketplace
-        </Text>
+        <Text style={styles.title}>Colegio De Marketplace</Text>
 
-        <Text style={styles.message}>
-          Restoring your session...
-        </Text>
+        <Text style={styles.message}>Restoring your session...</Text>
       </View>
     );
   }
@@ -53,13 +44,9 @@ function RootNavigator() {
   if (initializationError) {
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>
-          Unable to restore your session
-        </Text>
+        <Text style={styles.title}>Unable to restore your session</Text>
 
-        <Text style={styles.message}>
-          {initializationError}
-        </Text>
+        <Text style={styles.message}>{initializationError}</Text>
 
         <Pressable
           style={styles.retryButton}
@@ -67,9 +54,7 @@ function RootNavigator() {
             void restoreSession();
           }}
         >
-          <Text style={styles.retryText}>
-            Try Again
-          </Text>
+          <Text style={styles.retryText}>Try Again</Text>
         </Pressable>
       </View>
     );
@@ -111,10 +96,7 @@ export default function RootLayout() {
     try {
       initializeVerificationStorage();
     } catch (error) {
-      console.error(
-        "STARTUP VERIFICATION CLEANUP FAILED:",
-        error
-      );
+      console.error("STARTUP VERIFICATION CLEANUP FAILED:", error);
     }
   }, []);
 

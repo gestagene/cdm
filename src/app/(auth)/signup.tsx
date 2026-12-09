@@ -650,9 +650,8 @@ const styles = StyleSheet.create({
 
   headerText: {
     color: colors.textGreenBg,
-    fontSize: 19,
-    fontWeight: "700",
-    letterSpacing: 1.5,
+    fontSize: 20,
+    fontWeight: "bold",
   },
 
   body: {
